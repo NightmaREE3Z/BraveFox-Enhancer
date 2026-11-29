@@ -90,7 +90,7 @@
 	/\bVidu\b/i, /\bJade\b/i, /\bmotion\b/i, /\bMachaine\b/i, /\bNyx\b/i, /\bMachiine\b/i, /\bLily\b/i, /\bMacheine\b/i, /\bLili\b/i, /\bAnt\b/i, /\bAva\b/i, /\bNox\b/i, /\bFuku\b/i, /\bAnswers BETA\b/i, 
 	/\bCarr\b/i, /\bTaya\b/i, /\bMachiene\b/i, /\bcam4\b/i, /\bGrok\b/i, /\bVM\b/i, /\bVMs\b/i, /\bTegan\b/i, /\bS0ft\b/i, /\bVMs\b/i, /\bRape\b/i, /\bEmma\b/i, /\bNiven\b/i,  /\bB-Fab\b/i, /\bB-Fab\b/i, 
 	/\bVM\b/i, /\bJaida\b/i, /\bRiho\b/i, /\bIzzi\b/i, /\bbra\b/i, /\bSlut\b/i, /\bTor\b/i,  /\bAi\b/i, /\bADM\b/i, /\bAis\b/i, /\b-Ai\b/i, /\bLita\b/i, /\bJaida\b/i, /\bADMX\b/i, /\bSol\b/i, /\bAi-\b/i, 
-	/\bGina\b/i, /\bLiv\b/i, /\bDame\b/i, /\bTay\b/i, /\bIndi\b/i, /\bRoxy\b/i,
+	/\bGina\b/i, /\bLiv\b/i, /\bDame\b/i, /\bTay\b/i, /\bIndi\b/i, /\bRoxy\b/i, 
 
 
    // Nuclear/special regexes
@@ -142,25 +142,435 @@
         } catch { return false; }
     }
 
-    function screenPremiumAdultLinks(root = document) {
-        const links = [];
-        if (root.matches?.('a[href]')) links.push(root);
-        if (root.querySelectorAll) links.push(...root.querySelectorAll('a[href]'));
-        for (const link of links) {
-            const shouldHide = isPremiumAdultLink(link);
-            if (shouldHide) {
-                if (!link.classList.contains('nr-premium-link-hidden')) {
-                    link.classList.add('nr-premium-link-hidden');
-                    link.style.setProperty('display', 'none', 'important');
+    // General link rules share the existing keyword matcher; no second regex list.
+    // TLDs come from the platform background; optional local .tld rules also work.
+    // Domain = exact host or subdomain;
+    // full HTTP(S) URL = exact hostname/port/path, plus query/hash if supplied.
+    const blockedLinkRules = [
+        'aivideo.page',
+        'plentyvideos.com'
+    ];
+
+    const nrLinkApproved = 'data-nr-link-approved';
+    const nrLinkBlocked = 'data-nr-link-blocked';
+    const nrLinkPending = 'data-nr-link-pending';
+    const nrLinkBreak = 'data-nr-link-break';
+    const nrLinkRow = 'data-nr-link-row';
+    const nrLinkSingleEntry = 'data-nr-link-single-entry';
+    const nrLinkTracker = 'faceplate-tracker[source="community_menu"][noun="menu_click"]';
+    const nrLinkStyles = `
+        a[href]:not([${nrLinkApproved}]):not([${nrLinkBlocked}]) {
+            visibility: hidden !important;
+            opacity: 0 !important;
+            pointer-events: none !important;
+        }
+        a[${nrLinkBlocked}], [${nrLinkBreak}],
+        :is(li, p)[${nrLinkRow}][${nrLinkSingleEntry}]:has(> a[${nrLinkBlocked}]:only-child),
+        ${nrLinkTracker}[${nrLinkSingleEntry}]:has(> a[${nrLinkBlocked}]:only-child) {
+            display: none !important;
+            visibility: hidden !important;
+            opacity: 0 !important;
+            pointer-events: none !important;
+        }
+    `;
+    const nrLinkRootObservers = new Map();
+    const nrLinkSignatures = new WeakMap();
+    let nrLinkRuleSignature = '';
+    let nrCompiledLinkRules = [];
+    let nrLinkFilterBooted = false;
+    // Generated from the bundled Chromium background.js array at packaging time.
+    // Firefox uses its own Focus Master dataset; never substitute Chromium rules.
+    const nrBundledTLDs = [".ai", ".art", ".makeup", ".off", ".club", ".id", ".best", ".cc", ".cn", ".click", ".exposed", ".fun", ".you", ".top", ".me", ".us", ".vip", ".hot", ".her", ".sex", ".xxx", ".nsfw", ".fyi", ".asia", ".ee", ".porn", ".show", ".work", ".fit", ".tool", ".tools", ".system", ".systems", ".surf", ".review", ".fr", ".tokyo", ".monster", ".info", ".机构", ".xn--nqv7f", ".in", ".gf", ".fox", ".moe", ".cat", ".nude", ".life", ".now", ".today", ".world", ".zone", ".bot", ".red"];
+    let nrBackgroundTLDs = null;
+    let nrTLDSource = 'pending';
+    let nrTLDRefreshTimer = null;
+    let nrTLDRequest = null;
+    let nrTLDStopped = false;
+    let nrTLDStorageListener = null;
+    const nrTLDMessage = 'BRAVEFOX_GET_BLOCKED_TLDS';
+    const nrTLDSnapshotMessage = 'BRAVEFOX_GET_CENTRAL_URL_POLICY_SNAPSHOT';
+    const nrTLDCacheKey = 'bravefoxRedditTldPolicyV1';
+    let nrTLDLastWarning = '';
+    let nrTLDRefreshQueued = false;
+
+    // Chromium and Firefox use their native messaging conventions. Do not
+    // assume the browser alias always exposes a Promise-returning API.
+    function nrTLDUsesBrowserAPI() {
+        return typeof browser !== 'undefined' && !!browser.runtime?.sendMessage &&
+            (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage || /Firefox\//i.test(navigator.userAgent));
+    }
+
+    function nrRequestBackgroundTLDs(type = nrTLDMessage) {
+        return new Promise((resolve, reject) => {
+            const timeout = setTimeout(() => reject(new Error(type + ' timed out')), 5000);
+            const finish = (error, response) => {
+                clearTimeout(timeout);
+                if (error) reject(error);
+                else resolve(response);
+            };
+            try {
+                if (nrTLDUsesBrowserAPI()) {
+                    Promise.resolve(browser.runtime.sendMessage({ type })).then(
+                        response => finish(null, response), error => finish(error));
+                } else if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+                    chrome.runtime.sendMessage({ type }, response => {
+                        const error = chrome.runtime.lastError;
+                        finish(error ? new Error(error.message) : null, response);
+                    });
+                } else finish(new Error('Extension runtime unavailable'));
+            } catch (error) { finish(error); }
+        });
+    }
+
+    function nrReadCachedTLDs() {
+        return new Promise((resolve, reject) => {
+            const timeout = setTimeout(() => reject(new Error('TLD cache read timed out')), 3000);
+            const finish = (error, result) => {
+                clearTimeout(timeout);
+                if (error) reject(error);
+                else resolve(result?.[nrTLDCacheKey]);
+            };
+            try {
+                if (nrTLDUsesBrowserAPI() && browser.storage?.local?.get) {
+                    Promise.resolve(browser.storage.local.get(nrTLDCacheKey)).then(
+                        result => finish(null, result), error => finish(error));
+                } else if (typeof chrome !== 'undefined' && chrome.storage?.local?.get) {
+                    chrome.storage.local.get([nrTLDCacheKey], result => {
+                        const error = chrome.runtime.lastError;
+                        finish(error ? new Error(error.message) : null, result);
+                    });
+                } else finish(new Error('Extension storage unavailable'));
+            } catch (error) { finish(error); }
+        });
+    }
+
+    function nrNormalizeBackgroundTLDs(values) {
+        if (!Array.isArray(values)) throw new Error('Invalid TLD policy');
+        const normalized = new Set();
+        for (const value of values) {
+            if (typeof value !== 'string') throw new Error('Invalid TLD entry type');
+            const trimmed = value.trim();
+            if (!trimmed || trimmed.startsWith('#')) continue;
+            const suffix = trimmed.replace(/^\.+|\.+$/g, '');
+            if (!suffix || /[\s/:?#@*\\]/.test(suffix)) throw new Error('Invalid TLD entry');
+            const host = nrNormalizeHost(new URL('https://x.' + suffix).hostname);
+            if (!host.startsWith('x.') || !host.slice(2)) throw new Error('Invalid TLD entry');
+            normalized.add('.' + host.slice(2));
+        }
+        return Array.from(normalized).sort();
+    }
+
+    function nrAcceptBackgroundTLDs(next, source) {
+        if (nrTLDStopped) return;
+        const changed = nrBackgroundTLDs === null || JSON.stringify(next) !== JSON.stringify(nrBackgroundTLDs);
+        nrBackgroundTLDs = next;
+        nrTLDSource = source;
+        document.documentElement?.setAttribute('data-nr-tld-policy', source);
+        if (changed) {
+            nrGetLinkRules();
+            for (const root of nrLinkRootObservers.keys()) screenPremiumAdultLinks(root);
+        }
+    }
+
+    function nrRefreshBackgroundTLDs() {
+        if (nrTLDStopped) return;
+        if (nrTLDRequest) { nrTLDRefreshQueued = true; return; }
+        clearTimeout(nrTLDRefreshTimer);
+        nrTLDRequest = (async () => {
+            const errors = [];
+            const record = (source, error) => errors.push(source + ': ' + (error?.message || String(error)));
+            const clearError = () => {
+                nrTLDLastWarning = '';
+                document.documentElement?.removeAttribute('data-nr-tld-error');
+            };
+            // Start the cache read immediately, not after two serial message timeouts.
+            const cache = nrReadCachedTLDs().then(value => ({ value }), error => ({ error }));
+            try {
+                const response = await nrRequestBackgroundTLDs();
+                if (!response?.ok) throw new Error(response?.error || 'No TLD response');
+                nrAcceptBackgroundTLDs(nrNormalizeBackgroundTLDs(response.blockedTLDs), 'ready');
+                clearError();
+                return;
+            } catch (error) { record('primary', error); }
+            if (nrBackgroundTLDs === null) {
+                const cached = await cache;
+                try {
+                    if (cached.error) throw cached.error;
+                    nrAcceptBackgroundTLDs(nrNormalizeBackgroundTLDs(cached.value), 'cached');
+                } catch (error) { record('cache', error); }
+            }
+            try {
+                const response = await nrRequestBackgroundTLDs(nrTLDSnapshotMessage);
+                if (!response?.ok) throw new Error(response?.error || 'No policy snapshot');
+                nrAcceptBackgroundTLDs(nrNormalizeBackgroundTLDs(response.snapshot?.blockedTLDs), 'ready-snapshot');
+                clearError();
+                return;
+            } catch (error) { record('snapshot', error); }
+            if (nrTLDStopped) return;
+            const warning = errors.join(' | ');
+            document.documentElement?.setAttribute('data-nr-tld-policy', nrTLDSource);
+            document.documentElement?.setAttribute('data-nr-tld-error', warning.slice(0, 1000));
+            if (warning !== nrTLDLastWarning) {
+                console.warn('[Reddit no-glimpse] TLD policy ' + nrTLDSource + ': ' + warning + '. Retrying.');
+                nrTLDLastWarning = warning;
+            }
+        })().finally(() => {
+            nrTLDRequest = null;
+            if (nrTLDStopped) return;
+            const queued = nrTLDRefreshQueued;
+            nrTLDRefreshQueued = false;
+            nrTLDRefreshTimer = setTimeout(nrRefreshBackgroundTLDs, queued ? 0 :
+                nrTLDLastWarning ? 5000 : 60000);
+        });
+    }
+
+    function nrNormalizeHost(host) {
+        return String(host || '').toLowerCase().replace(/\.+$/, '');
+    }
+
+    function nrGetLinkRules() {
+        const signature = JSON.stringify([blockedLinkRules, nrBackgroundTLDs]);
+        if (nrLinkRuleSignature === signature) return nrCompiledLinkRules;
+        nrLinkRuleSignature = signature;
+        nrCompiledLinkRules = [];
+        for (const entry of [...blockedLinkRules, ...(nrBackgroundTLDs || [])]) {
+            const rule = String(entry || '').trim();
+            if (!rule) continue;
+            try {
+                if (rule.startsWith('.')) {
+                    const host = nrNormalizeHost(new URL('https://x' + rule).hostname).slice(2);
+                    if (host) nrCompiledLinkRules.push({ host, suffix: true });
+                } else if (/^https?:\/\//i.test(rule)) {
+                    const url = new URL(rule);
+                    nrCompiledLinkRules.push({ host: nrNormalizeHost(url.hostname), url });
+                } else if (!/[\s/:?#]/.test(rule)) {
+                    const host = nrNormalizeHost(new URL('https://' + rule).hostname);
+                    if (host) nrCompiledLinkRules.push({ host });
                 }
-            } else if (link.classList.contains('nr-premium-link-hidden')) {
-                link.classList.remove('nr-premium-link-hidden');
-                if (link.style.getPropertyValue('display') === 'none' &&
-                    link.style.getPropertyPriority('display') === 'important') {
-                    link.style.removeProperty('display');
-                }
+            } catch {}
+        }
+        return nrCompiledLinkRules;
+    }
+
+    function nrMatchesLinkRule(url) {
+        const hostname = nrNormalizeHost(url.hostname);
+        return nrGetLinkRules().some(rule => {
+            if (!rule.url) return (!rule.suffix && hostname === rule.host) || hostname.endsWith('.' + rule.host);
+            return hostname === rule.host && url.port === rule.url.port &&
+                url.pathname === rule.url.pathname && (!rule.url.search || url.search === rule.url.search) &&
+                (!rule.url.hash || url.hash === rule.url.hash);
+        });
+    }
+
+    function nrLinkKeywordMatch(value) {
+        if (!value) return false;
+        const raw = String(value);
+        let decoded = raw;
+        try { decoded = decodeURIComponent(raw); } catch {}
+        const words = decoded.replace(/[._/+-]+/g, ' ');
+        return [raw, decoded, words].some(text =>
+            isBlockedByRedditRegexesV295(text) || mentionsPremiumAdultPlatform(text) ||
+            isRestrictedWrestlingContent(text));
+    }
+
+    function nrIsBlockedLink(link) {
+        if (isPremiumAdultLink(link)) return true;
+        const href = link.getAttribute('href') || '';
+        let url;
+        try { url = new URL(href, document.baseURI || location.href); } catch { return false; }
+        if (!/^https?:$/.test(url.protocol)) return false;
+        if (nrMatchesLinkRule(url)) return true;
+        const host = nrNormalizeHost(url.hostname);
+        // Native navigation, post titles, usernames and subreddit links keep
+        // their existing Reddit/Arctic Shift policy. Only outgoing destinations
+        // use the full link keyword list, even on otherwise allowed post pages.
+        const site = nrNormalizeHost(location.hostname);
+        if (host === site || host === 'reddit.com' || host.endsWith('.reddit.com')) return false;
+        if (nrLinkKeywordMatch(host + url.pathname + url.search + url.hash) ||
+            nrLinkKeywordMatch(link.textContent) || nrLinkKeywordMatch(link.getAttribute('aria-label')) ||
+            nrLinkKeywordMatch(link.getAttribute('title'))) return true;
+        // null = pending: no approval until the authoritative TLD rules arrive.
+        return nrBackgroundTLDs === null ? null : false;
+    }
+
+    function nrSetLinkFlag(element, name, enabled) {
+        if (enabled && !element.hasAttribute(name)) element.setAttribute(name, '');
+        else if (!enabled && element.hasAttribute(name)) element.removeAttribute(name);
+    }
+
+    function nrPreviousLinkSibling(node, forward = false) {
+        let sibling = forward ? node.nextSibling : node.previousSibling;
+        while (sibling && (sibling.nodeType === 8 || (sibling.nodeType === 3 && !sibling.textContent.trim()))) {
+            sibling = forward ? sibling.nextSibling : sibling.previousSibling;
+        }
+        return sibling;
+    }
+
+    function nrScreenLinkBreak(br) {
+        if (!br?.matches?.('br')) return;
+        const previous = nrPreviousLinkSibling(br);
+        nrSetLinkFlag(br, nrLinkBreak, !!previous?.matches?.('a[' + nrLinkBlocked + ']'));
+    }
+
+    // Only a proven single-entry wrapper may collapse. Never promote a
+    // blocked link to an ancestor shared by other entries, even during hydration.
+    const nrLinkEntrySelector = 'li, p, ' + nrLinkTracker;
+
+    function nrScreenLinkRow(row) {
+        if (!row?.matches?.(nrLinkEntrySelector)) return;
+        const link = row.firstElementChild;
+        const single = row.childElementCount === 1 && !!link?.matches('a[href]') &&
+            !link.querySelector('a, button, input, select, textarea, video, audio, iframe, [role="button"]') &&
+            Array.from(row.childNodes).every(node => node === link || node.nodeType === 8 ||
+                (node.nodeType === 3 && !node.textContent.trim()));
+        nrSetLinkFlag(row, nrLinkSingleEntry, single);
+        nrSetLinkFlag(row, nrLinkRow, single && !!link.hasAttribute(nrLinkBlocked));
+    }
+
+    function nrScreenLink(link) {
+        if (!link?.matches?.('a')) return;
+        const href = link.getAttribute('href');
+        if (href === null) {
+            nrSetLinkFlag(link, nrLinkApproved, false);
+            nrSetLinkFlag(link, nrLinkBlocked, false);
+            nrSetLinkFlag(link, nrLinkPending, false);
+            nrLinkSignatures.delete(link);
+        } else {
+            const signature = JSON.stringify([href, link.textContent, link.getAttribute('title'),
+                link.getAttribute('aria-label'), document.baseURI, regexKeywordsToHide.length, nrLinkRuleSignature]);
+            if (nrLinkSignatures.get(link) !== signature ||
+                (!link.hasAttribute(nrLinkApproved) && !link.hasAttribute(nrLinkBlocked))) {
+                const blocked = nrIsBlockedLink(link);
+                nrSetLinkFlag(link, nrLinkBlocked, blocked === true);
+                nrSetLinkFlag(link, nrLinkApproved, blocked === false);
+                nrSetLinkFlag(link, nrLinkPending, blocked === null);
+                nrLinkSignatures.set(link, signature);
             }
         }
+        nrScreenLinkBreak(nrPreviousLinkSibling(link, true));
+        nrScreenLinkRow(link.parentElement);
+    }
+
+    // Retain the existing call sites (Reddit + Arctic Shift), but use the
+    // unified link policy instead of the old premium-only inline hiding.
+    // HTMLAnchorElement.host is a URL string, not a ShadowRoot host.
+    function nrIsLinkShadowRoot(root) {
+        return root?.nodeType === 11 && root.host?.nodeType === 1;
+    }
+
+    function screenPremiumAdultLinks(root = document) {
+        if (!root?.querySelectorAll) return;
+        nrGetLinkRules();
+        if (nrIsLinkShadowRoot(root)) nrObserveLinkRoot(root);
+        if (root.matches?.('a')) nrScreenLink(root);
+        for (const link of root.querySelectorAll('a[href], a[' + nrLinkBlocked + '], a[' + nrLinkApproved + '], a[' + nrLinkPending + ']')) nrScreenLink(link);
+        if (root.matches?.('br')) nrScreenLinkBreak(root);
+        for (const br of root.querySelectorAll('br')) nrScreenLinkBreak(br);
+        if (root.matches?.(nrLinkEntrySelector)) nrScreenLinkRow(root);
+        for (const row of root.querySelectorAll('[' + nrLinkRow + '], [' + nrLinkSingleEntry + ']')) nrScreenLinkRow(row);
+    }
+
+    function nrDiscoverLinkRoots(root) {
+        if (root.shadowRoot) nrObserveLinkRoot(root.shadowRoot);
+        for (const node of root.querySelectorAll?.('*') || []) {
+            if (node.shadowRoot) nrObserveLinkRoot(node.shadowRoot);
+        }
+    }
+
+    function nrPruneLinkRoots() {
+        for (const [root, observer] of nrLinkRootObservers) {
+            if (nrIsLinkShadowRoot(root) && !root.host.isConnected) {
+                observer.disconnect();
+                nrLinkRootObservers.delete(root);
+            }
+        }
+    }
+
+    function nrObserveLinkRoot(root) {
+        if (!root || (root !== document && !nrIsLinkShadowRoot(root)) || nrLinkRootObservers.has(root)) return;
+        const style = document.createElement('style');
+        style.id = 'nr-link-no-glimpse-css';
+        style.textContent = nrLinkStyles;
+        if (!root.querySelector('#' + style.id)) (nrIsLinkShadowRoot(root) ? root : document.documentElement).appendChild(style);
+        const observer = new MutationObserver(mutations => {
+            const links = new Set();
+            const parents = new Set();
+            const added = new Set();
+            let removed = false;
+            for (const mutation of mutations) {
+                const target = mutation.target.nodeType === 1 ? mutation.target : mutation.target.parentElement;
+                const anchor = target?.closest?.('a');
+                if (anchor) links.add(anchor);
+                if (mutation.type === 'characterData' && target) parents.add(target);
+                if (mutation.type !== 'childList') continue;
+                if (target) parents.add(target);
+                else if (mutation.target === root && nrIsLinkShadowRoot(root)) parents.add(root);
+                if (mutation.removedNodes.length) removed = true;
+                for (const node of mutation.addedNodes) if (node.nodeType === 1) added.add(node);
+            }
+            nrGetLinkRules();
+            // No debounce or per-batch truncation: screen changed hrefs and
+            // newly mounted links in the mutation microtask, before paint.
+            for (const node of added) {
+                if (!node.isConnected || node === style) continue;
+                screenPremiumAdultLinks(node);
+                nrDiscoverLinkRoots(node);
+            }
+            for (const link of links) if (link.isConnected) nrScreenLink(link);
+            for (const parent of parents) {
+                if (!parent.isConnected) continue;
+                for (const child of parent.children) if (child.matches('br')) nrScreenLinkBreak(child);
+                nrScreenLinkRow(parent);
+                nrScreenLinkRow(parent.parentElement);
+            }
+            if (removed) nrPruneLinkRoots();
+        });
+        nrLinkRootObservers.set(root, observer);
+        observer.observe(nrIsLinkShadowRoot(root) ? root : document.documentElement, {
+            childList: true, subtree: true, characterData: true,
+            attributes: true, attributeFilter: ['href', 'title', 'aria-label']
+        });
+        screenPremiumAdultLinks(root);
+        nrDiscoverLinkRoots(root);
+    }
+
+    function installNoGlimpseLinkFilter() {
+        if (nrLinkFilterBooted) return;
+        if (!document.documentElement) {
+            document.addEventListener('readystatechange', installNoGlimpseLinkFilter, { once: true });
+            return;
+        }
+        nrLinkFilterBooted = true;
+        document.documentElement.setAttribute('data-nr-tld-policy', 'pending');
+        // The Chromium snapshot is the exact policy shipped with this build, so
+        // it can screen before the first paint even if runtime messaging fails.
+        if (nrBundledTLDs !== null) nrAcceptBackgroundTLDs(nrNormalizeBackgroundTLDs(nrBundledTLDs), 'bundled');
+        nrObserveLinkRoot(document);
+        nrRefreshBackgroundTLDs();
+        const storageChanges = nrTLDUsesBrowserAPI() ? browser.storage?.onChanged :
+            (typeof chrome !== 'undefined' ? chrome.storage?.onChanged : null);
+        if (storageChanges?.addListener) {
+            nrTLDStorageListener = (changes, area) => {
+                if (area === 'local' && (changes?.lastUpdate || changes?.[nrTLDCacheKey])) nrRefreshBackgroundTLDs();
+            };
+            storageChanges.addListener(nrTLDStorageListener);
+        }
+        // Late-created open shadow roots may not cause a light-DOM mutation.
+        // A slow discovery audit complements the immediate observers.
+        let audit = setInterval(() => {
+            nrPruneLinkRoots();
+            nrDiscoverLinkRoots(document);
+            for (const root of nrLinkRootObservers.keys()) screenPremiumAdultLinks(root);
+        }, 8500);
+        window.addEventListener('pagehide', event => {
+            if (event.persisted) return;
+            clearInterval(audit);
+            nrTLDStopped = true;
+            clearTimeout(nrTLDRefreshTimer);
+            if (nrTLDStorageListener) storageChanges?.removeListener(nrTLDStorageListener);
+            for (const observer of nrLinkRootObservers.values()) observer.disconnect();
+            nrLinkRootObservers.clear();
+        });
     }
 
     let redditCompiledRegexCountV295 = -1;
@@ -620,6 +1030,7 @@
                             }
                         }
                     }
+                    for (const root of nrLinkRootObservers.keys()) screenPremiumAdultLinks(root);
                     scheduleScan();
                 });
             }
@@ -627,6 +1038,8 @@
         scan();
         if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scheduleScan, { once: true });
     }
+
+    installNoGlimpseLinkFilter();
 
     // Only the Arctic Shift bootstrap runs on the archive. Reddit starts below.
     if (location.hostname.toLowerCase() === 'arctic-shift.photon-reddit.com') {
@@ -1548,6 +1961,7 @@
 
                         if (addedCount > 0) {
                             devLog(`Dynamically added ${addedCount} wrestler names from shared storage to blocklist as boundaried regexes.`);
+                            for (const root of nrLinkRootObservers.keys()) screenPremiumAdultLinks(root);
                             try { enforceSanity(); runAllChecks(); } catch(e) {}
                         }
                     }
@@ -2961,6 +3375,7 @@
     }
 
     function observeShadowRootOnce(root) {
+        if (nrIsLinkShadowRoot(root)) nrObserveLinkRoot(root);
         if (!root || shadowRootObservers.has(root)) return;
         try {
             // Search suggestions are replaced as the user types. Screen them

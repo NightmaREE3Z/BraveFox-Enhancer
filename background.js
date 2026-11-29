@@ -1,5 +1,34 @@
 import './scripts/elementselect.js';
 
+// Register the lightweight Reddit TLD bridge before the other background work.
+// This remains the authoritative Chromium TLD array, not a second list.
+const blockedTLDs = [
+    '.ai', '.art', '.makeup', '.off', '.club', '.id', '.best', '.cc', '.cn', '.click', '.exposed', '.fun',
+    '.you','.top', '.me', '.us', '.vip', '.hot', '.her', '.sex', '.xxx', '.nsfw', '.fyi', '.asia', '.ee',
+    '.porn', '.show', '.work', '.fit', '.tool', '.tools', '.system', '.systems', '.surf', '.review', '.fr', 
+    '.tokyo', '.monster', '.info', '.机构', '.xn--nqv7f', '.in', '.gf', '.fox', '.moe', '.cat', '.nude',
+    '.life', '.now', '.today', '.world', '.zone', '.bot', '.red', 
+];
+
+const BRAVEFOX_REDDIT_TLD_CACHE = 'bravefoxRedditTldPolicyV1';
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message?.type !== 'BRAVEFOX_GET_BLOCKED_TLDS') return false;
+    sendResponse({ ok: true, blockedTLDs: blockedTLDs.slice() });
+    return false;
+});
+try {
+    chrome.storage.local.get([BRAVEFOX_REDDIT_TLD_CACHE], result => {
+        if (chrome.runtime.lastError) return;
+        const previous = result?.[BRAVEFOX_REDDIT_TLD_CACHE];
+        if (JSON.stringify(previous) !== JSON.stringify(blockedTLDs)) {
+            chrome.storage.local.set({ [BRAVEFOX_REDDIT_TLD_CACHE]: blockedTLDs.slice() }, () => {
+                void chrome.runtime.lastError;
+            });
+        }
+    });
+} catch (_) {}
+
+
 // === BraveFox Web Store-only rule bridge =====================================
 // Reads only the dedicated editable ID/regex arrays in scripts/google.js.
 // This does NOT import Google Search's nuclear, soft-result or redirect lists.
@@ -1321,13 +1350,6 @@ const blockedSites = [
 ];
 
 // Blocked TLDs for auto-closure
-const blockedTLDs = [
-    '.ai', '.art', '.makeup', '.off', '.club', '.id', '.best', '.cc', '.cn', '.click', '.exposed', '.fun',
-    '.you','.top', '.me', '.us', '.vip', '.hot', '.her', '.sex', '.xxx', '.nsfw', '.fyi', '.asia', '.ee',
-    '.porn', '.show', '.work', '.fit', '.tool', '.tools', '.system', '.systems', '.surf', '.review', '.fr', 
-    '.tokyo', '.monster', '.info', '.机构', '.xn--nqv7f', '.in', '.gf', '.fox', '.moe', '.cat', '.nude',
-    '.life', '.now', '.today', '.world', '.zone', '.bot', '.red', 
-];
 
 // Memory-optimized cache with size limit and TTL
 class MemoryManagedCache {
