@@ -550,7 +550,7 @@ function installTikTokFilteringV2983() {
             if (url.hostname !== 'tiktok.com' && !url.hostname.endsWith('.tiktok.com')) return false;
             const path = decodeURIComponent(url.pathname || '/');
             const full = (path + url.search).toLowerCase();
-            // Seven existing extra.js URL redirects are owned here exclusively.
+            // Seven existing extra-sites.js URL redirects are owned here exclusively.
             if (TIKTOK_DIRECT_REDIRECTS_V2983.some(term => full.includes(term))) return true;
             const username = tokPathUserV2983(path);
             if (username && tokMatchesUsernameV2983(username)) return true;

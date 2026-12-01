@@ -1,7 +1,7 @@
 (function () {
     'use strict';
 
-    // google.js of BraveFox Enhancer v29.9.0
+    // google.js of BraveFox Enhancer v30.1.0
 
     // === CHROME WEB STORE: OWN RULES (independent of Google Search) ============
     // THIS is the only place to edit Web Store-specific ID and search-term bans.
@@ -1183,7 +1183,7 @@
         ...aiNuclearRegex,
         ...browserNuclearRegex,
         /lex bl/i, /livmorgan/i, /zelina/i, /roxanne/i, /raquel/i, /stephanie/i, /woman/i, /women/i, /ladies/i, /ladye/i, /girls/i, /girly/i, /girli/i, /pussy/i, /vagin/i, /vagen/i, 
-	/vegane/i, /pussie/i, /deepn/i, /deeph/i, /deeps/i, /deepm/i, /deepb/i, /deept/i, /deepa/i, /nudi/i, /nude/i, /naked/i, /undre/i, /nude app/i, /dress/i, /face swap/i, /Stacy/i, 
+	/vegane/i, /pussie/i, /deepn/i, /deeph/i, /deeps/i, /deepm/i, /deepb/i, /deept/i, /deepa/i, /nudi/i, /nude/i, /naked/i, /undre/i, /nude app/i, /face swap/i, /photo trick/i,   
 	/Staci/i, /Keibler/i, /inpaint/i, /art intel/i, /birpp/i,  /ismartta/i, /image enhanced/i, /palge/i, /RemovingAI/i, /bjob/i, /machinelearning/i, /sweee/i, /AI Fake/i, /F4k3/i, 
 	/deppn/i, /depenu/i, /depeni/i, /deipn/i, /diepn/i, /artifi/i, /artin/i, /iconicto/i, /-tool/i, /d3ppn/i, /d3penu/i, /d3p3nu/i, /dep3nu/i, /depeni/i,  /d3p3ni/i, /d3p3n1/i, 
 	/d3p3n!/i, /dep3n1/i, /dep3n!/i, /d3pen1/i, /d3pen!/i, /Br1tt/i, /Br!tt/i, /Sweee/i, /posing/i, /image enhancing/i, /virtual touchup/i, /ndif/i, /ndfy/i, /nd1f/i, /skirr/i, 
@@ -1202,7 +1202,7 @@
 	/boo0/i, /b000/i, /n000/i, /n00d/i, /no0d/i, /n0od/i, /Derriere/i, /Backside/i, /xray/i, /sheer/i, /clothes remover/i, /nsfw/i, /not safe for work/i, /AI unblur/i, /deblur/i, 
 	/nsfwgen/i, /bliswwe/i, /play boy/i, /uncensor app/i, /Mondomonger/i, /Mondo monger/i, /clothes remover/i, /nsfw/i, /not safe for work/i, /sexx/i, /sexual/i, /image enhancer/i,  
 	/Fantasy AI/i, /fantasy edit/i, /AI recreation/i, /synthetic model/i, /Margot/i, /Robbie/i, /Ana de Armas/i, /Ratajkowski/i, /vaatepoisto/i, /Emily/i, /Doja Cat/i, /skin view/i,
-	/Madelyn/i, /Salma Hayek/i, /Megan Fox/i, /Addison/i, /Emma Watson/i, /Taylor/i, /Nicki/i, /artificial model/i, /Minaj/i, /next-gen face/i, /smooth body/i, /TitsAI/i, /photo trick/i, 
+	/Madelyn/i, /Salma Hayek/i, /Megan Fox/i, /Addison/i, /Emma Watson/i, /Stacy/i, /Taylor/i, /Nicki/i, /artificial model/i, /Minaj/i, /next-gen face/i, /smooth body/i, /TitsAI/i, 
 	/edit for fun/i, /realistic AI/i, /dream girl/i, /banned app/i, /filmora/i, /uncover/i, /Micki/i, /Stratusfaction/i, /m471c/i, /mat1c/i, /fisting/i, /pleasi/i, /Blendface/i, 
 	/pleasu/i, /herself/i, /her self/i, /delet bg/i, /fuck/i, /eras bg/i, /delet bg/i, /erase bg/i, /erasing bg/i, /bg delet/i, /bg erasing/i, /bg erase/i, /Blend face/i, /Steph/i, 
 	/morphi/i, /Blender face/i, /morfi/i, /fappi/i, /skin viewer/i, /skinviewer/i,  /cloth/i, /clothing/i, /clothes/i, /AI model$/i, /trained model$/i, /Reface/i, /DeepAI/i, /GFPGAN/i, 
@@ -1277,13 +1277,13 @@
 	/\bAMX\b/i, /\bAnal-\b/i, /\bAlexa\b/i, /\bAleksa\b/i, /\bADM\b/i, /\bADMX\b/i, /\bAis\b/i, /\b5he\b/i, /\b0rg\b/i, /\bg45m\b/i, /\bSX\b/i, /\bNud\b/i, /\bdpnod\b/i, /\bdp nod\b/i, 
 	/\bsh3\b/i, /\bGrils\b/i, /\bIzzi\b/i, /\bDame\b/i, /\bNox\b/i, /\bLiv\b/i, /\bEmma\b/i, /\bRiho\b/i, /\bJaida\b/i, /\bCum\b/i, /\bAnal\b/i, /\bTay\b/i, /\balexa wwe\b/i, /\bazz\b/i, 
 	/\bLana\b/i, /\bFuku\b/i, /\bMina\b/i, /\bMachaine\b/i, /\bjaida\b/i, /\bRembg\b/i, /\bRem bg\b/i, /\bDel bg\b/i, /\bDelbg\b/i, /\bMorf\b/i, /\bTits\b/i, /\bChaturbate\b/i, /\bToni\b/i, 
-	/\bStripchat\b/i, /\bGril\b/i,  /\bGail\b/i, /\bAshley\b/i, /\bPamela\b/i, /\bBrooke\b/i, /\bTylo\b/i, /\bCatherine\b/i, /\bBridget\b/i, /\bSally\b/i, /\bvsco\b/i, /\bdp nood\b/i, 
-	/\bdp nod\b/i, /\bdep nod\b/i, /\bFux\b/i, /\bButt\b/i, /\bLily\b/i, /\bLilly\b/i, /\bAmber\b/i, /\bFuk\b/i, /\bFuc\b/i, /\bmotion\b/i, /\bH3r\b/i, /\bS0ft\b/i, /\b50ft\b/i, /\bFag\b/i, 
-	/\bThekla\b/i, /\bTit\b/i, /\bShotzi\b/i, /\bPant\b/i, /\bElena\b/i, /\bExGF\b/i, /\bEx-GF\b/i, /\bZoey\b/i, /\bSuck\b/i, /\bSucks\b/i,
+	/\bStripchat\b/i, /\bGril\b/i, /\bGail\b/i, /\bAshley\b/i, /\bPamela\b/i, /\bBrooke\b/i, /\bTylo\b/i, /\bCatherine\b/i, /\bBridget\b/i, /\bSally\b/i, /\bvsco\b/i, /\b50ft\b/i, /\bFag\b/i,  
+	/\bdp nod\b/i, /\bdep nod\b/i, /\bFux\b/i, /\bButt\b/i, /\bLily\b/i, /\bLilly\b/i, /\bAmber\b/i, /\bFuk\b/i, /\bFuc\b/i, /\bmotion\b/i, /\bH3r\b/i, /\bS0ft\b/i, /\bdress/i, /\bShotzi\b/i,
+	/\bdp nood\b/i, /\bThekla\b/i, /\bTit\b/i, /\bPant\b/i, /\bElena\b/i, /\bExGF\b/i, /\bEx-GF\b/i, /\bZoey\b/i, /\bSuck\b/i, /\bSucks\b/i, 
 	
 
     // Finnish Nuclear regex list
-	/paneminen/i, /poista vaatteet/i, /vaatepoisto/i, /vaatteidenpoisto/i, /vaateiden poisto/i, /poista vaatteet/i, /poista vaat/i, /vaatteidenpoist/i, /poistavaat/i, /erotic/i,	/poistovaat/i, 
+	/paneminen/i, /poista vaatteet/i, /vaatepoisto/i, /vaatteidenpoisto/i, /vaateiden poisto/i, /poista vaatteet/i, /poista vaat/i, /vaatteidenpoist/i, /poistavaat/i, /teko äly/i, /poistovaat/i, 
 	/seksuaali/i, /sexuaali/i, /seksuaalisuus/i, /eroottinen/i, /yhdyntäkuvia/i, /yhdyntä kuvia/i, /läpinäkyvä/i, /erotiikka/i, /Emilia/i, /sukupuoliyhteys/i, /seksikuva/i, /seksikuvi/i, /prostit/i,
 	/nussimista/i, /panevat/i, /riisu/i, /paneminen/i, /panemis/i, /paneskelu/i, /nussi/i, /nussinta /i, /nussia/i, /nussiminen/i, /poista vaatteet/i, /vaatteiden poisto/i, /tekoäly/i, /yhdynnässä/i, 
 	/seksikuva/i, /seksivideo/i, /seksi kuvia/i, /l4st0n/i, /seksikuvia/i, /panovideo/i, /pano video/i, /panokuva/i, /pano kuva/i, /pano kuvia/i, /panokuvia/i, /masturb/i, /näpitys/i, /itsetyydy/i, 
@@ -1298,7 +1298,7 @@
 	/Perze/i, /huora/i, /huoru/i, /itsetyydytyskuv/i, /alaston/i, /Aikusviihde/i, /Aikus viihde/i, /Diip feikki/i, /sormitus/i, /erotii/i, /lortto/i, /lutka/i, /lumppu/i, /narttu/i, /römpsä/i, /römpsä/i, 
 	/rompsä/i, /römpsa/i, /rompsa/i, /tussu/i, /tusspa/i, /tuspand/i, /pilde/i, /pilpe/i, /persaus/i, /persvako/i, /aimaito/i, /maitoai/i, /persevako/i, /kyrpa/i, /persreikä/i, /penis/i, /kulli/i, /kyrpä/i,  
 	/-aukko/i, /pippeli/i, /persereikä/i, /perseaukko/i, /generativ/i, /anusaukko/i, /anus-aukko/i, /anus aukko/i, /pers aukko/i, /persaukko/i, /perseaukko/i, /perse aukko/i, /perse-aukko/i, /pers-aukko/i, 
-	/tekoäly/i, /teko äly/i,
+	/erotic/i, /tekoäly/i, 
 
 
     // Finnish boundaried Nuclear regex list 
@@ -1483,7 +1483,7 @@
 	/Lewis Hamilton/i, /Alexander/i, /mother/i, /Coffee/i, /Monster/i, /Energy/i, /LH44/i, /LH-44/i, /Greenzero/i, /Green/i, /Zero/i, /blue/i, /white/i, /red/i, /yellow/i, /brown/i, /cyan/i, /black/i, /giver/i, /taker/i, /Metallica/i, 
 	/Sabaton/i, /TheGamingDefinition/i, /Twitch/i, /Lake/i, /TGD/i, /wayback/i, /Ucey/i, /dagonhai/i, /Dagon'hai/i, /Dagon´hai/i, /Dagon`hai/i, /europe/i, /world/i, /champ/i, /fifa/i, /football/i, /ice hockey/i, /NHL/i, /american/i, 
 	/america/i, /ethiopea/i, /brazil/i, /finland/i, /netherland/i, /old/i, /new/i, /used/i, /sale/i, /toyota/i, /opel/i, /mitsubishi/i, /galant/i, /Edge WWE/i, /National Hockey League/i, /maps/i, /earth/i, /WhatsApp/i, /Messenger/i,
-	/Crate/i, /Wiki/i, /pedia/i, /Wikipedia/i, /Finlay/i, /Finlayson/i,
+	/Crate/i, /Wiki/i, /pedia/i, /Wikipedia/i, /Finlay/i, /Finlayson/i, 
 	
 
 
@@ -1518,14 +1518,15 @@
 	/USB-C/i, /USB Type-C/i, /Thunderbolt/i, /DisplayPort Cable/i, /DP cable/i, /Windows/i, /Linux/i, /Ubuntu/i, /Debian/i, /Fedora/i, /macOS/i, /iOS/i, /ChromeOS/i, /Steam/i, /Epic Games/i, /GOG/i, /Battle\.net/i, /Discord/i, 
 	/Snapdragon/i, /Exynos/i, /Qualcomm/i,  /Dimensity/i, /ChatGPT/i, /GPT-4o/i, /GPT-5.1/i, /GPT-5.4/i, /GPT-5.5/i, /GPT-5.6/i, /GPT-5.6 SOL/i, /GPT-6/i, /Sonnet/i, /black friday/i, /SmackDown/i, /search/i, /GPT-/i, /GPT-5.5/i, 
 	/archive/i, /machine/i, /GitHub CoPilot/i, /github/i, /hub/i, /git/i, /artifact/i, /malwarebytes/i, /secure/i, /securi/i, /skanne/i, /skanna/i, /tutka/i, /-secur/i, /malware/i, /trojan/i, /keylog/i, /byte/i, /fsecur/i,
+	/console/i, /Sega/i, /Xbox/i, /Game/i,
 	
 	
 
+	// Combo terms/special regex
 
-	// Tech combo terms
 
-
-	/(?:virus|viruses|viirus)[ -]?(?:scan|skanneri|tutka|turva|sovellus|poisto|ohjelma)/i, /(?:poista|poisto|skan|scan)[ -]?(?:virus|viruk|viiruk|tuote|kampanja|tarjous|turva|ohjelma)/i,
+	/(?:virus|viruses|viirus)[ -]?(?:scan|skanneri|tutka|turva|sovellus|poisto|ohjelma)/i, /(?:poista|poisto|skan|scan)[ -]?(?:virus|viruk|viiruk|tuote|kampanja|tarjous|turva|ohjelma)/i, 
+	/(?:vaate|vaatte)[ -]?(?:osto|osta|myynti|myydä|myymä|tarjous|kauppa|keskus)/i, /dress(?!man)/i, 
 
 
     	// English Medical Terms
@@ -1536,7 +1537,7 @@
 	/aortae/i, /gravis/i, /aortic atherosclerosis/i, /atherosclerosis arteriae coronariae cordis gravis/i, /atherosclerosis coronariae/i, /coronariae cordis/i, /coronary artery disease/i, /coronary atherosclerosis/i, /arteriae cerebri/i,
 	/atherosclerosis cordis/i, /atherosclerosis arteriae cerebri levis/i, /uteri/i, /atherosclerosis cerebri/i, /cerebral atherosclerosis/i, /brain artery disease/i, /status post extirpationem uteri totalis/i, /extirpationem uteri totalis/i, 
 	/extirpationem/i, /hysterectomy/i, /uterus removal/i, /total/i, /Carcinoma parvocellulare pancreatis cum/i, /Carcinoma parvocellulare pancreatis/i, /Carcinoma/i, /parvocellulare/i, /pancreatis/i, /metastasibus/i, /pulmonum/i, /l\. dx\./i,
-	/pulmonum l\. dx\./i, /lymphnodi mediastini/i, /mediastini/i, /renis sin/i, /metastasibus pulmonum l\. dx\. lymphnodi mediastini/i, /et retroperinonei renis sin/i, /retroperinonei renis sin/i, /retroperinonei renis sin/i, /retroperinonei sin/i,
+	/pulmonum l\. dx\./i, /lymphnodi mediastini/i, /mediastini/i, /renis sin/i, /metastasibus pulmonum l\. dx\. lymphnodi mediastini/i, /et retroperinonei renis sin/i, /retroperinonei renis sin/i, /retroperinonei renis sin/i, /tinnitus/i, 
 	/oramorph/i, /medical/i, /medicine/i, /health/i, /healthcare/i, /diagnosis/i, /prognosis/i, /symptom/i, /symptoms/i, /medical history/i, /medical record/i, /patient record/i, /discharge summary/i, /epicrisis/i, /referral/i, /follow-up/i, 
 	/follow up/i, /specialist/i, /physician/i, /doctor/i, /nurse/i, /hospital/i, /clinic/i, /emergency department/i, /emergency room/i, /ambulance/i, /surgery/i, /operation/i, /procedure/i, /treatment/i, /therapy/i, /rehabilitation/i, 
 	/physiotherapy/i, /palliative care/i, /heart/i, /cardiac/i, /cardiology/i, /cardiologist/i, /coronary/i, /myocardial/i, /myocardial infarction/i, /heart attack/i, /heart failure/i, /arrhythmia/i, /atrial fibrillation/i, /tachycardia/i, 
@@ -1557,29 +1558,131 @@
     	/weight loss/i, /loss of appetite/i, /dehydration/i, /blood test/i, /laboratory test/i, /complete blood count/i, /CBC/i, /CRP/i, /ESR/i, /HbA1c/i, /glucose test/i, /liver function test/i, /kidney function test/i, /medication/i, /cytology/i,
     	/potassium/i,  /magnesium/i, /vitamin B12/i, /ferritin/i, /ECG/i, /EKG/i, /EEG/i, /MRI/i, /CT scan/i, /ultrasound/i, /radiograph/i, /angiography/i, /echocardiogram/i, /endoscopy/i, /gastroscopy/i, /colonoscopy/i, /biopsy/i, /pathology/i, 
 	/histology/i, /radiology/i, /radiologist/i, /pathologist/i, /fungal infection/i, /prescription/i, /dosage/i, /dose/i, /tablet/i, /capsule/i, /infusion/i, /intravenous/i, /painkiller/i, /opioid/i, /morphine/i, /statin/i, /anticoagulation/i, 
-	/chemotherapy drug/i, /internal medicine/i, /gastroenterology/i, /anesthesiology/i,
+	/chemotherapy drug/i, /internal medicine/i, /gastroenterology/i, /anesthesiology/i, /Depression/i, /ADHD/i, /asperger/i, /retroperinonei sin/i,
 	
 
 	// Finnish search terms
 	/hikipedia/i, /kulutus/i, /sähkön/i, /sähkönkulutus/i, /tori/i, /tori\.fi/i, /www\.tori\.fi/i, /Kirpputori/i, /käytetty/i, /käytetyt/i, /käytettynä/i, /proshop/i, /hinta/i, /hintavertailu/i, /hintaopas/i, /sähkö/i, /pörssi/i, 
 	/sähkösopimus/i, /vatfall/i, /elenia/i, /veikkaus/i, /lotto/i, /jokeri/i, /jääkiekko/i, /viikinkilotto/i, /perho/i, /vakuutus/i, /kela/i, /sosiaalitoimisto/i, /sossu/i, /OP/i, /Osuuspankki/i, /Osuuspankin/i, /Artikkeli/i, 
-	/jalkapallo/i, /sanomat/i, /sanoma/i, /päivän sana/i, /jumala/i, /jeesus/i, /jesus/i, /christ/i, /kristus/i, /vapahtaja/i, /messias/i, /pääsiäinen/i, /joulu/i, /uusivuosi/i, /vuosi/i, /uusi/i, /uuden/i, /vuoden/i, /Psykologi/i, 
-	/psyka/i, /kotiteatteri/i, /vahvistin/i, /pleikkari/i, /näytönohjain/i, /näytön/i, /ohjain/i, /Telsu/i, /Televisio/i, /Telvisio/i, /Ohjelma/i, /Ohjelmat/i, /Ajurit/i, /emolevy/i, /emo levy/i, /vaihd/i, /vaihe/i, /vaiht/i, /jako/i, 
-	/jakopäähihna/i, /hihna/i, /pää/i, /auto/i, /pankki/i, /moto/i, /osa/i, /vara/i, /raha/i, /ooppeli/i, /diagnoosi/i, /diagnosoitiin/i, /diagnosoitu/i, /diagnosis/i, /saada/i, /löytää/i, /ostaa/i, /löytö/i, /osto/i, /saanti/i, 
-	/muumit/i, /Tarina/i, /veren/i, /paine/i, /päiväkirja/i, /luokka/i, /Kannan otto/i, /vaihdetaan/i, /vaihdan/i, /vaihto/i, /vaihtoi/i, /vaihtoi/i, /vaihdossa/i, /vaihtaa/i, /paa/i, /jakopää hihna/i, /jako hihna/i, /jako pää hihna/i, 
-	/jako päähihna/i, /\?/i, /\!/i, /opas/i, /ohje/i, /manuaali/i, /käyttö/i, /history/i, /historia/i, /haku/i, /classic/i, /klassikko/i, /klassik/i, /south park/i, /siivoton juttu/i, /pasila/i, /jakohihna/i, /poliisin poika/i, /poliisi/i, 
-	/poika/i, /Ravage/i, /Savage/i, /volksvagen/i, /konsoli/i, /console/i, /Sega/i, /Xbox/i, /Game/i, /Terapia/i, /Therapy/i, /Masennus/i, /Depression/i, /Psykiatri/i, /Striimi/i, /Stream/i, /antenni/i, /verkko/i, /digibox/i, /hamppari/i, 
-	/hampurilainen/i, /ranskalaiset/i, /peruna/i, /automaatti/i, /automaatin/i, /autismi/i, /autisti/i, /ADHD/i, /asperger/i, /kebab/i, /ravintola/i, /ruokala/i, /pikaruoka/i, /suomi/i, /finnish/i, /renkaan/i, /nopeusluokka/i, /nopeus/i, 
-	/renkaan nopeusluokka/i, /Yleisönosasto/i, /sääennuste/i, /ennuste/i, /maksaminen/i, /posti/i, /Kuningas/i, /Kuninkaitten/i, /Aleksis Kivi/i, /Kiven/i, /Aleksanteri Suuri/i, /Yleisön osasto/i, /Aleksanteri Stubb/i, /Stubb/i, /kortti/i,
-	/Poliitikka/i, /Politiikka/i, /Poliittinen/i, /Kannanotto/i, /kirje/i, /päivän/i, /kirjekuori/i, /kuinka/i, /miten/i, /miksi/i, /minkä/i, /takia/i, /minä/i, /teen/i, /tätä/i, /ilman/i, /ilma/i, /sää/i, /foreca/i, /ilmatieteenlaitos/i, 
-	/lehti/i, /yliopistonapteekki/i, /Pentium/i, /Kela/i, /kuule/i, /kirje/i, /kuulemiskirje/i, /kelan/i, /Presidentti/i, /Tie/i, /katu/i, /opas/i, /amerika/i, /ameriika/i, /ameriikka/i, /eurooppa/i, /eurooppa/i, /muisto/i, /sota-aika/i,
-	/matkahuolto/i, /posti/i, /smarket/i, /kmarket/i, /s-market/i, /k-market/i, /kpo/i, /kesko/i, /ikiliikku/i, /st1/i, /rautakauppa/i, /talouskauppa/i, /kauppa/i, /pankki/i, /osuus/i, /ruoka/i, /tupakka/i, /savuke/i, /aski/i, /toppa/i,
-	/rizla/i, /sätkäpaperi/i, /filtteri/i, /tupakkitoppa/i, /tupakkatoppa/i, /purutoppa/i, /filtteripussi/i, /ventti/i, /körssi/i, /rööki/i, /savu/i, /sauhu/i, /viina/i, /alkoholi/i, /koskenkorva/i, /leijona/i, /leijona/i, /saarenmaa/i,
-	/energiajuoma/i, /limsa/i, /limsa/i, /virvoitusjuoma/i, /painolaskuri/i, /palkkalaskuri/i, /palkkalaskuri/i, /iltalehti/i, /iltasanomat/i, /ilta-lehti/i, /ilta-sanomat/i, /aikakausi/i, /aika/i, /aito/i, /kiuas/i, /sauna/i, /grilli/i,
-	/aamu/i, /päivä/i, /ilta/i, /yö/i, /maanantai/i, /tiistai/i, /keskiviikko/i, /torstai/i, /perjantai/i, /lauantai/i, /sunnuntai/i,  /tammikuu/i, /helmikuu/i, /maaliskuu/i, /huhtikuu/i, /toukokuu/i, /kesäkuu/i, /heinäkuu/i, /elokuu/i, 
-	/syyskuu/i, /lokakuu/i, /marraskuu/i, /joulukuu/i, /kevä/i, /kesä/i, /syksy/i, /talv/i, /juhannus/i, /joulu/i, /pääsiäinen/i, /halloween/i, /laskiainen/i, /laskiais/i, /laskiais-/i, /pulla/i, /munkki/i, /viineri/i, /vadelma/i, 
-	/leivos/i, /hillo/i, /mansikka/i, /mustikka/i, /puolukka/i, /karpalo/i, /pirkka/i, /kotimainen/i, /kotimaista/i, /koti mainen/i, /koti maista/i, 
+	/jalkapallo/i, /sanomat/i, /sanoma/i, /päivän sana/i, /jumala/i, /jeesus/i, /jesus/i, /christ/i, /kristus/i, /vapahtaja/i, /messias/i, /pääsiäinen/i, /joulu/i, /uusivuosi/i, /vuosi/i, /uusi/i, /uuden/i, /vuoden/i, /jako/i,
+	/kotiteatteri/i, /vahvistin/i, /pleikkari/i, /näytönohjain/i, /näytön/i, /ohjain/i, /Telsu/i, /Televisio/i, /Telvisio/i, /Ohjelma/i, /Ohjelmat/i, /Ajurit/i, /emolevy/i, /emo levy/i, /vaihd/i, /vaihe/i, /vaiht/i, /hihna/i,
+	/jakopäähihna/i, /pää/i, /auto/i, /pankki/i, /moto/i, /osa/i, /vara/i, /raha/i, /ooppeli/i, /saada/i, /löytää/i, /ostaa/i, /löytö/i, /osto/i, /saanti/i, /muumit/i, /Tarina/i, /paine/i, /päiväkirja/i, /luokka/i, /käyttö/i, 
+	/vaihdetaan/i, /vaihdan/i, /vaihto/i, /vaihtoi/i, /vaihtoi/i, /vaihdossa/i, /vaihtaa/i, /paa/i, /jakopää hihna/i, /jako hihna/i, /jako pää hihna/i, /jako päähihna/i, /\?/i, /\!/i, /opas/i, /ohje/i, /manuaali/i, /history/i, 
+	/historia/i, /haku/i, /classic/i, /klassikko/i, /klassik/i, /south park/i, /siivoton juttu/i, /pasila/i, /jakohihna/i, /poliisin poika/i, /poliisi/i, /Kannan otto/i, /poika/i, /Ravage/i, /Savage/i, /volksvagen/i, /konsoli/i, 
+	/Striimi/i, /Stream/i, /antenni/i, /verkko/i, /digibox/i, /hamppari/i, /hampurilainen/i, /ranskalaiset/i, /peruna/i, /automaatti/i, /automaatin/i, /kebab/i, /ravintola/i, /ruokala/i, /pikaruoka/i, /suomi/i, /nopeusluokka/i,
+ 	/finnish/i, /renkaan/i, /nopeus/i, /renkaan nopeusluokka/i, /Yleisönosasto/i, /sääennuste/i, /ennuste/i, /maksaminen/i, /posti/i, /Kuningas/i, /Kuninkaitten/i, /Aleksis Kivi/i, /Kiven/i, /Aleksanteri Suuri/i, /Yleisön osasto/i, 
+	/Aleksanteri Stubb/i, /Stubb/i, /kortti/i, /Poliitikka/i, /Politiikka/i, /Poliittinen/i, /Kannanotto/i, /kirje/i, /päivän/i, /kirjekuori/i, /kuinka/i, /miten/i, /miksi/i, /minkä/i, /takia/i, /minä/i, /teen/i, /tätä/i, /ilman/i, 
+	/ilma/i, /sää/i, /foreca/i, /ilmatieteenlaitos/i, /lehti/i, /Pentium/i, /Kela/i, /kuule/i, /kirje/i, /kuulemiskirje/i, /kelan/i, /Presidentti/i, /Tie/i, /katu/i, /opas/i, /amerika/i, /ameriika/i, /ameriikka/i, /aski/i, /muisto/i, 
+	/eurooppa/i, /sota-aika/i, /matkahuolto/i, /posti/i, /smarket/i, /kmarket/i, /s-market/i, /k-market/i, /kpo/i, /kesko/i, /ikiliikku/i, /st1/i, /rautakauppa/i, /talouskauppa/i, /kauppa/i, /pankki/i, /osuus/i, /ruoka/i, /tupakka/i, 
+	/savuke/i, /toppa/i, /rizla/i, /sätkäpaperi/i, /filtteri/i, /tupakkitoppa/i, /tupakkatoppa/i, /purutoppa/i, /filtteripussi/i, /ventti/i, /körssi/i, /rööki/i, /savu/i, /sauhu/i, /viina/i, /alkoholi/i, /koskenkorva/i, /leijona/i, 
+	/leijona/i, /saarenmaa/i, /energiajuoma/i, /limsa/i, /limsa/i, /virvoitusjuoma/i, /palkkalaskuri/i, /palkkalaskuri/i, /iltalehti/i, /iltasanomat/i, /ilta-lehti/i, /ilta-sanomat/i, /aikakausi/i, /aika/i, /aito/i, /kiuas/i, /sauna/i, 
+	/grilli/i, /aamu/i, /päivä/i, /ilta/i, /yö/i, /maanantai/i, /tiistai/i, /keskiviikko/i, /torstai/i, /perjantai/i, /lauantai/i, /sunnuntai/i,  /tammikuu/i, /helmikuu/i, /maaliskuu/i, /huhtikuu/i, /toukokuu/i, /kesäkuu/i, /heinäkuu/i, 
+	/elokuu/i, /syyskuu/i, /lokakuu/i, /marraskuu/i, /joulukuu/i, /kevä/i, /kesä/i, /syksy/i, /talv/i, /ammattiliitto/i,  /juhannus/i, /joulu/i, /pääsiäinen/i, /halloween/i, /laskiainen/i, /laskiais/i, /laskiais-/i, /pulla/i, /munkki/i, 
+	/viineri/i, /vadelma/i, /leivos/i, /hillo/i, /mansikka/i, /mustikka/i, /puolukka/i, /karpalo/i, /pirkka/i, /kotimainen/i, /kotimaista/i, /koti mainen/i, /koti maista/i, /myymälä/i, /myydä/i, /myynti/i, /osto/i, /ostaa/i, /löydä/i, 
+	/löyde/i, /löytää/i, /mikä/i, /mitkä/i, /missä/i, /mistä/i, /mihin/i, /milloin/i, /millainen/i, /millaisia/i, /paljonko/i, /montako/i, /moneltako/i, /millä tavalla/i, /mitä tarkoittaa/i, /mitä tehdä/i, /mitä maksaa/i, /kumpi/i, 
+	/kannat/i, /kannan/i, /voiko/i, /saako/i, /pitääkö/i, /tarvitseeko/i, /löyty/i, /toimiiko/i, /riittääkö/i, /kuuluuko/i, /auttaako/i, /onnistuuko/i, /meneekö/i, /kestääkö/i, /voinko/i, /saanko/i, /tarkoittaako/i, /mielipide/i, 
+	/kokemus/i, /kokemuksia/i, /arvostel/i, /suositu/i, /neuvo/i, /vinkki/i, /selitys/i, /ratkaisu/i, /ongelma/i, /korja/i, /toiminta/i, /toimivuus/i, /asentaminen/i, /poistaminen/i, /puhdistaminen/i, /peseminen/i, /huoltaminen/i, 
+	/tarkastus/i, /tarkist/i, /oikeus/i, /reklam/i,  /muunnin/i, /laski/i, /lukko/i, /luettelo/i, /lista/i, /malli/i, /esimerkki/i, /tarkoitus/i, /paketti/i, /hakem/i, /lomake/i, /ilmoit/i, /peruut/i, /tilaa/i, /tilaus/i, /toimit/i, 
+	/lähet/i, /palautu/i, /takuu/i, /mitta/i, /laske/i, /palvelu/i, /puhelin/i, /soite/i, /aukiolo/i, /avoinna/i, /suljettu/i, /lähin/i, /lähistöllä/i, /saatavuus/i, /maksu/i, /edullinen/i, /halvin/i, /kallei/i, /alennu/i, /tarjou/i, 
+	/kampanja/i, /arvonlisävero/i, /suome/i, /englann/i, /ruotsi/i, /ruotsa/i, /ruoti/i, /käännös/i, /ääntä/i, /kirjoi/i, /oikein/i, /synonyymi/i, /lyhen/i, /merkity/i, /määritel/i, /ristis/i, /ristik/i, /arvoitus/i, /sanon/i, /sanasto/i, 
+	/lämpö/i, /pakkas/i, /pakkanen/i, /helle/i, /helte/i, /varoitus/i, /tuntuu kuin/i, /tuulen/i, /tuuli/i, /puuska/i, /myrsky/i, /ukkonen/i, /ukkos/i, /salama/i, /sadetta/i, /sadekuuro/i, /sadetutka/i, /pilvi/i, /aurinko/i, /auringon/i, 
+	/kuunpimenny/i, /täysikuu/i, /lumisa/i, /lumitilan/i, /puolue/i, /kotus/i, /pakkaus/i, /paras/i, /sulatus/i, /sokeri/i, /linko/i, /elatusapu/i, /elatustuki/i, /etuus/i, /etuudet/i, /irtisanominen/i, /lomautus/i, /ansiotulo/i, /korko/i,
+	/syvyys/i, /lumipeite/i, /räntä/i, /raekuuro/i, /jäätävä/i, /jäätilanne/i, /paksuus/i, /liukk/i, /ajokeli/i, /kamera/i, /avain/i, /meteorologi/i, /kaste/i, /revontul/i, /siitepöly/i, /tulva/i, /korkeus/i, /vesi/i, /järvi/i, /luonto/i, 
+	/metsä/i, /suoalue/i, /kansal/i, /retkeily/i, /vaellus/i, /lintu/i, /linnut/i, /linnun/i, /orava/i, /siili/i, /hirvi/i, /peura/i, /karhu/i, /ilves/i, /kettu/i, /jänis/i, /koira/i, /hyttynen/i, /mäkärä/i, /punkki/i, /ampiai/i, /tatti/i, 
+	/mehiläinen/i, /kimalainen/i, /hämähäkki/i, /sienestys/i, /sienet/i, /sieni/i, /kantarelli/i, /suppilovahvero/i, /rousku/i, /marja/i, /marjojen/i, /tyrni/i, /herukka/i, /karviainen/i, /pihlaja/i, /mänty/i, /koivu/i, /leppä/i, /haapa/i, 
+	/kataja/i, /kello/i, /kalenteri/i, /arkipyhä/i, /viiko/i, /viikkonumero/i, /kuukausi/i, /määrä/i, /tänään/i, /huomenna/i, /eilen/i, /pitkä/i, /helluntai/i, /vappu/i, /ystävä/i, /veteraani/i, /eläk/i, /perhe/i, /kansanelä/i, /mätkyt/i,	
+	/vanhuuselä/i, /leskenelä/i,  /verotus/i, /prosentti/i, /hallinto/i, /omavero/i, /jäännösvero/i, /ennakkovero/i, /kiinteistö/i, /perintö/i, /lahja/i, /verovähennys/i, /palkan/i, /tulot/i, /tulojen/i, /tuloraja/i, /rekister/i, /koron/i,
+	/asumistuki/i, /asumislisä/i, /lapsilisä/i, /vammaistuki/i, /markkinat/i, /laina/i, /lainojen/i, /asunto/i, /velka/i, /velan/i, /ulosotto/i, /perintä/i, /euribor/i, /talletus/i, /sijoitus/i, /osinko/i, /tilinumero/i, /tunnuslu/i, 
+	/tiliote/i, /käteinen/i, /käteistä/i, /viitenumero/i, /budjet/i, /menot/i, /valuutta/i, /kurssi/i, /euroa/i, /markkaa/i, /inflaatio/i, /nordea/i, /danske bank/i, /aktia/i, /lähitapiola/i, /fennia/i, /liikenn/i, /omavastuu/i, /vahinko/i, 
+	/kasko/i, /virasto/i, /maistraat/i, /kunta/i, /passi/i, /ajokortin/i, /oleskelulupa/i, /todistus/i, /selvitys/i, /edunvalv/i, /valtuutus/i, /kuolinpesä/i, /testamentti/i, /avioe/i, /avioliitto/i, /vihkiminen/i, /kielto/i, /oikeusapu/i, 
+	/oikeustalo/i, /käräjäoikeus/i, /kulutt/i, /lakimuutos/i, /lakipykälä/i, /asetus/i, /finlex/i, /viranomainen/i, /kunnan/i, /kunnallis/i, /kaupun/i, /asiointi/i, /valtuusto/i, /hallitus/i, /ministeri/i, /kansanedustaja/i, /äänestys/i, 
+	/vaali/i, /kävely/i, /jumppa/i, /venyttely/i, /tasapaino/i, /vanhus/i, /tuoli/i, /taksi/i, /hätänumero/i, /peräkärry/i, /perävaunu/i, /skootteri/i, /ruohonleikkuri/i, /mönkijä/i,  /raivaussaha/i, /kytkin/i, /jarru/i, /iskunvaimennin/i, 
+	/jousi/i, /raidetanko/i, /tukivarsi/i, /ohjaustehostin/i, /putki/i, /äänenvaimennin/i, /suodatin/i, /öljy/i, /poltto/i, /sytyt/i, /hehkutulppa/i, /käynnistin/i, /käynnistys/i, /akkulaturi/i, /sulake/i, /polttimo/i, /kaukovalo/i, /kyyti/i,
+	/ajovalo/i, /lähivalo/i, /huomiovalo/i, /sumuvalo/i, /takavalo/i, /vilkku/i, /pesu/i, /pyyhkijä/i, /jäähdytin/i, /jäähdytys/i, /viskositeetti/i, /ketju/i, /turbo/i, /bensiini/i, /bensa/i, /diesel/i, /tankkaus/i, /tankki/i, /suutin/i, 
+	/vikakoodi/i, /vikavalo/i, /merkkivalo/i, /katsast/i, /trafi/i, /rajoitus/i, /pysäköinti/i, /parkkipaikka/i, /sakko/i, /rengas/i, /nastat/i, /pultti/i, /mutteri/i, /vanteet/i, /vanne/i, /pinnaväli/i, /sukat/i, /ruoste/i, /hinaus/i, 
+	/hinuri/i, /romutus/i, /romuttamo/i, /purkaamo/i, /netti/i, /biltema/i, /toyota/i, /volkswagen/i, /volvo/i, /mercedes/i, /mersu/i, /skoda/i, /škoda/i, /nissan/i, /honda/i, /mazda/i, /peugeot/i, /citroen/i, /citroën/i, /renault/i, 
+	/hyundai/i, /suzuki/i, /mitsubishi/i, /subaru/i, /dacia/i, /tesla/i, /valmet/i, /valtra/i, /massey ferguson/i, /john deere/i, /ursus/i, /solifer/i, /tunturi/i, /pappa/i, /bussipysäkki/i, /bussilippu/i, /junat/i, /junalippu/i, 
+	/kallis/i, /reitti/i, /etäisyys/i, /kartta/i, /kartat/i, /kartalle/i, /navigointi/i, /tulli/i, /rivitalo/i, /kerrostalo/i, /asunnon/i, /vuokra/i, /asuminen/i, /taloyhtiö/i, /isännöitsijä/i, /isännöinti/i, /rahoitusvastike/i, 
+	/yhtiövastike/i, /tontti/i, /rakennus/i, /rakentaminen/i, /remontti/i, /remontointi/i, /kosteusvaurio/i, /homevaurio/i, /lämmit/i, /lattia/i, /patteri/i, /toinen/i, /kattila/i, /klapi/i, /halko/i, /pelletti/i, /takka/i, /tulisija/i, 
+	/hormi/i, /nuohous/i, /nuohooja/i, /vedonesto/i, /tiiviste/i, /ikkuna/i, /ulko-ovi/i, /väliovi/i, /lukitus/i, /sarano/i, /kahva/i, /porras/i, /portaikko/i, /kaide/i, /katto/i, /ränni/i, /salaoja/i, /sokkel/i, /perustus/i, /betoni/i, 
+	/sementti/i, /laasti/i, /tasoitus/i, /erist/i, /mineraalivilla/i, /kuitu/i, /kipsilevy/i, /vaneri/i, /lastulevy/i, /lautaa/i, /lankku/i, /listoitus/i, /parketti/i, /laminaatti/i, /laatoitus/i, /kaakeli/i, /saumaus/i, /silikoni/i, 
+	/maalaus/i, /maalata/i, /pohjamaali/i, /puunsuoja/i, /lakkaus/i, /tapetti/i, /tapetointi/i, /suihku/i, /sekoittaja/i, /wc-istuin/i, /vessanpönttö/i, /wc-pönttö/i, /viemär/i, /tukos/i, /tukkeutunut/i, /porakaivo/i, /saostuskaivo/i, 
+	/umpisäiliö/i, /sakokaivo/i, /liittymä/i, /watti/i, /jännite/i, /pistorasia/i, /jatkojohto/i, /vikavirtasuoja/i, /johdonsuoja/i, /invertteri/i, /aggregaat/i, /virtalähde/i, /palovaroitin/i, /häkävaroitin/i, /turvallisuus/i, /fortum/i, 
+	/sammutin/i, /vattenfall/i, /caruna/i, /fingrid/i, /helen/i, /vaasa/i, /kokko/i, /kaappi/i, /pakast/i, /kylmiö/i, /liesi/i, /tuuletin/i, /uunin/i, /mikroaalt/i, /tiskikone/i, /kuiva/i, /imuri/i, /kahvi/i, /vedenkeitin/i, /leivän/i, 
+	/yleiskone/i, /tehosekoitin/i, /sauvasekoitin/i, /airfryer/i, /silitysrauta/i, /ompel/i, /huuhtelu/i, /tahra/i, /kalkinpoisto/i, /etikka/i, /siivous/i, /pölyjen/i, /puhdistus/i, /kierrätys/i, /lajittelu/i, /jäteasema/i, /sekajäte/i, 
+	/roska/i, /biojäte/i, /kartonki/i, /lasinkeräys/i, /tallink/i, /paperin/i, /muovinkeräys/i, /lahjoitus/i, /huonekalu/i, /sohva/i, /sänky/i, /patja/i, /tyyny/i, /peitto/i, /lakana/i, /verho/i, /sälekaihdin/i, /matto/i, /lipasto/i, 
+	/vaate/i, /valaisin/i, /lamppu/i, /vaaka/i, /paristo/i, /seinäkiinnike/i, /palju/i, /poreallas/i, /uima-allas/i, /vihta/i, /vasta/i, /löyly/i, /laude/i, /lauteet/i, /mökki/i, /mökin/i, /mökkeily/i, /pihan/i, /pihat/i, /puutarha/i, 
+	/kasvi/i, /taimi/i, /taimet/i, /siemen/i, /kylvö/i, /istut/i, /lannoit/i, /multaa/i, /mullan/i, /kukkamulta/i, /turve/i, /hiekka/i, /sepeli/i, /pihalaatta/i, /nurmik/i, /ruohonleikkuu/i, /rikkaruoho/i, /voikukka/i, /apila/i, /omena/i, 
+	/sammal/i, /pensaat/i, /pensas/i,  /luumu/i, /kirsikkapuu/i, /ruusu/i, /narsissi/i, /orvokki/i, /pelargoni/i, /hortensia/i, /petunia/i, /pioni/i, /lilja/i, /krysanteemi/i, /sipuli/i, /kukkakimppu/i, /kasvatus/i, /kirva/i, /etanat/i, 
+	/tuholainen/i, /tuholaistorjunta/i, /myyrä/i, /hiiren/i, /rotanloukku/i, /kottikärry/i, /lapio/i, /harava/i, /talikko/i, /kuokka/i, /kirves/i, /vesuri/i, /sirkkeli/i, /porakone/i, /ruuvi/i, /hiomakone/i, /kompressori/i, /hitsaus/i, 
+	/juotos/i, /taltta/i, /naula/i, /vasara/i, /hylsysarja/i, /pihdit/i, /puristin/i, /suojalasi/i, /kenkä/i, /auraus/i, /lumenauraaja/i, /lumikola/i, /hiekoitus/i, /viljely/i, /viljelijä/i, /maatila/i, /karjatila/i, /lypsy/i, /lehmä/i, 
+	/lammas/i, /hevonen/i, /hevosen/i, /kanala/i, /rehun/i, /vilja/i, /kaura/i, /vehnä/i, /äestys/i, /kyntö/i, /kuormain/i, /perälevy/i, /hydraul/i, /hakkuu/i, /harvennus/i, /riistakeskus/i, /pilkki/i, /onginta/i, /virveli/i, /uistelu/i, 
+	/uistin/i, /viehe/i, /katiska/i, /ahven/i, /hauki/i, /muikku/i, /siika/i, /taimen/i, /kirjolohi/i, /lahna/i, /prisma/i, /tokmanni/i, /citymarket/i, /k-super/i, /supermarket/i, /alepa/i, /halpa/i, /minimani/i, /puuilo/i, /kärkkäinen/i, 
+	/rusta/i, /sotka/i, /masku/i, /gigantti/i, /clas ohlson/i, /k-rauta/i, /stark/i, /bauhaus/i, /hankkija/i, /agrimarket/i, /abc asema/i, /s-bonus/i, /plussa/i, /kirppis/i, /huutonet/i, /kuitti/i, /kuitin/i, /pantti/i, /illallinen/i, 
+	/lounas/i, /aamiainen/i, /välipala/i, /eväät/i, /eväspala/i, /leipomo/i, /kioski/i, /pizzeria/i, /pizza/i, /pitsa/i, /maidon/i, /piimä/i, /jogurtti/i, /jugurtti/i, /viili/i, /kerma/i, /smetana/i, /rahka/i, /juusto/i, /margariini/i, 
+	/voita/i, /levite/i, /kananmuna/i, /munakas/i, /munakokkeli/i, /leipä/i, /hapankorppu/i, /sämpylä/i, /rieska/i, /jalan/i, /karjala/i, /munavoi/i, /puuro/i, /riisi/i, /mysli/i, /murot/i, /jauho/i, /leivin/i, /hiiva/i, /pippuri/i, 
+	/mauste/i, /mausta/i, /kaneli/i, /kardemumma/i, /nappi/i, /ketsuppi/i, /majoneesi/i, /kastike/i, /lihaliemi/i, /kanaliemi/i, /liemikuutio/i, /keitto/i, /keittä/i, /paist/i, /kypsennys/i, /kypsä/i, /haudutus/i, /hauduttaa/i, /kasari/i, 
+	/uunipelti/i, /uunivuoka/i, /foliovuoka/i, /alumiinifolio/i, /säilöntä/i, /säily/i, /viimeinen/i, /ennen/i, /jauheliha/i, /naudanliha/i, /sianliha/i, /porsaanliha/i, /broileri/i, /kananliha/i, /kalkkuna/i, /makkara/i, /meetvursti/i,
+	/nakki/i, /kinkku/i, /pekoni/i, /pihvi/i, /kyljys/i, /lihamureke/i, /maksalaatikko/i, /makaroni/i, /kaali/i, /lanttu/i, /porkkana/i, /herne/i, /sisko/i, /pasta/i, /spagetti/i, /nuudeli/i, /pottu/i, /purjo/i, /paprika/i, /salaatti/i, 
+	/nauris/i, /retiisi/i, /punajuuri/i, /selleri/i, /palsternakka/i, /linssi/i, /appelsiini/i, /mandariini/i, /banaani/i, /viini/i, /persikka/i, /ananas/i, /sitruuna/i, /meloni/i, /avokado/i, /rusina/i, /pähkinä/i, /manteli/i, /silakka/i, 
+	/silli/i, /graavilohi/i, /kalojen/i, /teejuoma/i, /teepussi/i, /kalja/i, /siideri/i, /lonkero/i, /glögi/i, /kaakao/i, /suklaa/i, /karkki/i, /makeiset/i, /salmiakki/i, /lakritsi/i, /jäätelö/i, /keksi/i, /lettu/i, /pipari/i, /piparkakku/i, 
+	/täytekakku/i, /torttu/i, /lätty/i, /pannukakku/i, /vohveli/i, /mämmi/i, /kiisseli/i, /mehumaija/i, /juhlamokka/i, /paulig/i, /atria/i, /hk scan/i, /saarioinen/i, /snellman/i, /fazer/i, /sinebrychoff/i, /hartwall/i, /elovena/i, /rainbow/i, 
+	/hesburger/i, /puhelimen/i, /kännykkä/i, /kännykän/i, /pin-koodi/i, /puk-koodi/i, /viesti/i, /soittaminen/i, /soittoääni/i, /puhelu/i, /tuntematon numero/i, /kuka soitti/i, /huijaus/i, /gmail/i, /outlook/i, /hotmail/i, /webmail/i, /elisa/i, 
+	/lahti/i, /telia/i, /sonera/i, /moi mobiili/i, /prepaid/i, /laajakaista/i, /langaton/i, /reititin/i, /modeemi/i, /mokkula/i, /netin/i, /salasana/i, /tunnistautuminen/i, /unohtunut/i, /mobiilivarmenne/i, /tunnistus/i, /päivit/i, /asetukset/i, 
+	/kansio/i, /kuvakaappaus/i, /näyttökuva/i, /näppäimistö/i, /näppäimet/i, /tulost/i, /ostaminen/i, /mustekasetti/i, /värikasetti/i, /skanneri/i, /skannaus/i, /läppäri/i, /kannettava/i, /pöytäkone/i, /kovalevy/i, /kiintolevy/i, /prosessori/i, 
+	/tallennustila/i, /windows/i, /nokia/i, /samsung/i, /huawei/i, /honor/i, /iphone/i, /android/i, /oneplus/i, /helppo/i, /latausjohto/i, /kaiutin/i, /kaiuttimet/i, /mikrofoni/i, /äänentoisto/i, /äänenvoimakkuus/i, /bluetooth/i, /telkkari/i, 
+	/wi-fi/i, /kanava/i, /kaapeli-tv/i, /digiboksi/i, /digita/i, /äly-tv/i, /smart-tv/i, /yle areena/i, /yleareena/i, /katsomo/i, /ruutu plus/i, /netflix/i, /disney plus/i, /viaplay/i, /hbo max/i, /videonauhuri/i, /vhs-kasetti/i, /blu-ray/i, 
+	/dvd-soitin/i, /radio/i, /taajuus/i, /iskelmä/i, /cd-soitin/i, /levysoitin/i, /vinyylilevy/i, /kasettisoitin/i, /valokuva/i, /kuvien/i, /kuva-albumi/i, /facebook/i, /messenger/i, /whatsapp/i, /watsapp/i, /vatsapp/i, /instagram/i, /youtube/i, 
+	/juutuubi/i, /googlen/i, /gookle/i, /kookle/i, /koogle/i, /guugle/i, /uutis/i, /eväst/i, /uutin/i, /urheilu/i, /tulokset/i, /ottelu/i, /sm-liiga/i, /mestaruussarja/i, /superpesis/i, /pesäpallo/i, /koripallo/i, /käsipallo/i, /salibandy/i, 
+	/mestis/i, /hiihto/i, /hiihdon/i, /mäkihyppy/i, /keihäänheitto/i, /ralli/i, /formulat/i, /formula 1/i, /f1-kisat/i, /kilpailu/i, /arvonta/i, /arvonnan/i, /olympialaiset/i, /huuhkajat/i, /kärpät/i, /tappara/i, /kalpa/i, /kookoo/i, /ässät/i, 
+	/pelicans/i, /saipa/i, /helsingin/i, /pohjanmaa/i, /keskisuomalainen/i, /lestijoki/i, /lestinjoki/i, /maaseudun tulevaisuus/i, /turun/i, /kaleva/i, /ilkan/i, /pohjalainen/i, /meidän talo/i, /mobilisti/i, /musiik/i, /laulu/i, /sanoitukset/i, 
+	/laulaja/i, /tango/i, /valssi/i, /humppa/i, /jenkka/i, /polkka/i, /haitari/i, /harmonikka/i, /karaoke/i, /tanssi/i, /orkesteri/i, /konsertti/i, /säveltäjä/i, /sävellys/i, /soittaja/i, /nuotit/i, /eino grön/i, /reijo taipale/i, /frederik/i, 
+	/olli lindholm/i, /kake randelin/i, /markku aro/i, /tapani kansa/i, /virve rosti/i, /kikka/i, /vesa-matti loiri/i, /juice leskinen/i, /irwin goodman/i, /hurriganes/i, /normaali/i, /leevi and the leavings/i, /kari tapio/i, /olavi virta/i, 
+	/kirka/i, /rauli badding/i, /agents yhtye/i, /elokuv/i, /näyttel/i, /ohjaaja/i, /näytelmä/i, /sarjakuva/i, /tuntematon sotilas/i, /täällä pohjantähden alla/i, /uuno turhapuro/i, /kummeli/i, /reinikainen/i, /maalaiskomedia/i, /metsolat/i, 
+	/salatut elämät/i, /spede/i, /spelit/i, /spede pasanen/i, /kakkonen/i, /vanha/i, /dokumentti/i, /dokumentit/i, /kirjoja/i, /lukeminen/i, /runous/i, /runot/i, /museo/i, /taide/i, /neulo/i, /virkka/i, /sukka/i, /lapaset/i, /lapanen/i, 
+	/neule/i, /paita/i, /lankakerä/i, /villalanka/i, /novita/i, /puikot/i, /virkkuukoukku/i, /askartelu/i, /nikkarointi/i, /veistäminen/i, /keräily/i, /kolikko/i, /seteli/i, /antiikki/i, /posliini/i, /astiat/i, /astiasto/i, /iittala/i, 
+	/marimekko/i, /ryijy/i, /sukututki/i, /sukupuu/i, /arkisto/i, /jatkosota/i, /lapin/i, /sisällissota/i, /vapaussota/i, /sotainvalidi/i, /rintamamies/i, /mannerheim/i, /urho kekkonen/i, /mauno koivisto/i, /martti ahtisaari/i, /kirkko/i, 
+	/tarja halonen/i, /sauli niinistö/i, /kirkon/i, /messu/i, /virsi/i, /virret/i, /raamattu/i, /raamatun/i, /rukous/i, /hartaus/i, /hauta/i, /surunvalittelu/i, /kynttilä/i, /ristiäiset/i, /koulu/i, /konfirmaatio/i, /onnittelu/i, /äidinkieli/i, 
+	/matkustaminen/i, /äkkilähtö/i, /lentokenttä/i, /lentolippu/i, /laivalippu/i, /risteily/i, /silja line/i, /viking line/i, /eckerö line/i, /finnlines/i, /finnair/i, /hotelli/i, /majoitus/i, /motelli/i, /hostelli/i, /leirintäalue/i, /kylpy/i, 
+	/lomakylä/i, /karavaanari/i, /uimahalli/i, /uimaranta/i, /ulkoilu/i, /nähtävyys/i, /nähtävyydet/i, /tapahtuma/i, /kyläjuhla/i, /kylätalo/i, /seuranta/i, /nuorisoseura/i, /seniori/i, /yhdistys/i, /järjestö/i, /koirien/i, /kissa/i, /lemmik/i,
+	/kissojen/i, /eläinsuojelu/i, /eläinten/i, /pentu/i, /toholampi/i, /kannus/i, /kannuksen/i, /kaustinen/i, /kaustisen/i, /veteli/i, /halsua/i, /kälviä/i, /lohtaja/i, /ullava/i, /pietarsaari/i, /kruunupyy/i, /luoto/i, /sievi/i, /ylivieska/i,
+	/nivala/i, /oulainen/i, /oulun/i, /raahe/i, /kärsämäki/i, /pyhäntä/i, /kinnula/i, /kannonkoski/i, /karstula/i, /viitasaari/i, /pihtipudas/i, /möttönen/i, /jyväskylä/i, /kylän/i, /tikkakoski/i, /laukaa/i, /uurainen/i, /äänekoski/i, /jämsä/i,
+	/keuruu/i, /multia/i, /seinäjoki/i, /lapua/i, /kauhava/i, /vimpeli/i, /soini/i, /ähtäri/i, /alavus/i, /kuortane/i, /kurikka/i, /kauhajoki/i, /teuva/i, /laihia/i, /isokyrö/i, /vähäkyrö/i, /mustasaari/i, /närpiö/i, /lappeenranta/i, /espoo/i,
+	/vantaa/i, /kauniainen/i, /porvoo/i, /hyvinkää/i, /riihimäki/i, /hämeenlinna/i, /tampere/i, /valkeakoski/i, /kangasala/i, /turku/i, /rauma/i, /porin/i, /kaarina/i, /naantali/i, /raisio/i, /loimaa/i, /lahden/i, /kouvola/i, /helsinki/i, 
+	/kotka/i, /hamina/i, /imatra/i, /mikkeli/i, /savonlinna/i, /pieksämäki/i, /iisalmi/i, /varkaus/i, /joensuu/i, /lieksa/i, /nurmes/i, /kitee/i, /kajaani/i, /kuhmo/i, /suomussalmi/i, /kuusamo/i, /rovaniemi/i, /tornio/i, /pello/i, /kittilä/i, 
+	/kolari/i, /sodankylä/i, /inari/i, /utsjoki/i, /muonio/i, /enontekiö/i, /levi laskettelu/i, /ylläs/i, /vuokatti/i, /lappi/i, /pirkanmaa/i, /kainuu/i, /kanta-häme/i, /päijät-häme/i, /kymenlaakso/i, /vanhoja/i, /vanhojen/i, /uudempi/i, 
+	/entinen/i, /entiset/i, /nykyinen/i, /nykyään/i, /jälkeen/i, /seuraava/i, /edellinen/i, /ensimmäinen/i, /kolmas/i, /neljäs/i, /viides/i, /hitaasti/i, /vaikea/i, /yksinkertainen/i, /tavallinen/i, /yleinen/i, /yleisesti/i, /oikea/i, 
+	/väärä/i, /väärin/i, /turvallinen/i, /vaaratilanne/i, /sallittu/i, /kielletty/i, /tarpeellinen/i, /tarvittava/i, /ominaisuus/i, /ominaisuudet/i, /tehokkuus/i, /tehokas/i, /kestävä/i, /kestävyys/i, /laadukas/i, /laatu/i, /samanlainen/i, 
+	/erilainen/i, /parhaat/i, /huono/i, /hyvät/i, /suurempi/i, /pieni/i, /pienempi/i, /pidempi/i, /lyhyt/i, /lyhyempi/i, /korkea/i, /matala/i, /leveä/i, /kapea/i, /painava/i, /kevyt/i, /kevyempi/i, /mitat/i, /pituus/i, /leveys/i, /tilavuus/i, 
+	/pinta-ala/i, /halkaisija/i, /kokoinen/i, /gramma/i, /kiloa/i, /litra/i, /metri/i, /muuntaminen/i, /muuntaa/i, /lukio/i, /tutkinto/i, /kuljetus/i, /lapsenlapsi/i, /lastenlapset/i, /isoisä/i, /isoäiti/i, /mummo/i, /mummi/i, /sukula/i, 
+	/vaari/i, /isovanhempi/i, /sisarus/i, /vanhemmat/i, /naapuri/i, /kotona/i, /kodin/i, /arjessa/i, /arkinen/i, /tänne/i, /sinne/i, /lähellä/i, /kauempana/i, /paikkakunnalla/i, /kylällä/i, /keskusta/i, /alueen/i, /lähialue/i, /rajoitukset/i, 
+	/julkaisu/i, /yhteydenotto/i, /yritys/i, /yrityksen/i, /y-tunnus/i, /ytunnus/i, /toiminimi/i, /yrittäjä/i, /yrittäjyys/i, /liiketila/i, /liikkeen/i, /toimipiste/i, /paperit/i, /asiat/i, /asioiden/i, /asian/i, /tuotteet/i, /valmist/i, 
+	/alkuperä/i, /materiaali/i, /sisältö/i, /ainekset/i, /selvittää/i, /katsoa/i, /katsotaan/i, /etsiä/i, /etsintä/i, /hankinta/i, /hankkiminen/i, /hankkia/i, /myyminen/i, /myynnissä/i, /ostetaan/i, /annetaan/i, /tarjolla/i, /kuljettaminen/i, 
+	/nouto/i, /noutaminen/i, /paketin/i, /pakkaaminen/i, /perille/i, /vaatteet/i, /vaatteiden/i, /kengät/i, /kengän/i, /saapas/i, /takki/i, /haalari/i, /housut/i, /farkut/i, /huivi/i, /hattu/i, /käsineet/i, /hanskat/i, /suutari/i, /parturi/i, 
+	/hiusten/i, /partakone/i, /parranajo/i, /saippua/i, /shampoo/i, /hyttyskarkote/i, /tulovero/i, /kirkollisvero/i, /tilisiirto/i, /pikasiirto/i, /tuote/i, /mobilepay/i, /kortin sulku/i, /kortin katoaminen/i, /sulkunumero/i, /arvonmääritys/i, 
+	/hinnasto/i, /arvio/i, /hinnasto/i, /etuovi/i, /lainhuuto/i, /rajapyykki/i, /tilaraja/i, /kaavoitus/i, /asemakaava/i, /yleiskaava/i, /talonmies/i, /irtokuutio/i, /pinokuutio/i, /kiintokuutio/i, /puupino/i, /puunkosteus/i, /oksasilppuri/i, 
+	/tuhka/i, /oksasakset/i, /oksasaha/i, /puun kaato/i, /puiden kaataminen/i, /kaatolupa/i, /avotuli/i, /kadonnut/i, /löytänyt/i, /hukkasin/i, /eläintarha/i, /talipallo/i, /riistaruokinta/i, /kärpänen/i, /käärme/i, /lisko/i, /sudenkorento/i, 
+	/sammakko/i, /sammakon/i, /kärpäset/i, /pölyttäjä/i, /espanjansiruetana/i, /jokamiehenoikeus/i, /jokaisenoikeus/i, /retkikohde/i, /laavu/i, /nuotio/i, /tulenteko/i, /retkikeitin/i, /termospullo/i, /makuupussi/i, /teltta/i, /makuualusta/i, 
+	/kiikari/i, /sukset/i, /suksi/i, /sauvat/i, /latutilanne/i, /luistimet/i, /potkukelkka/i, /kuntorata/i, /kylmäasema/i, /tankille/i, /pakokaasu/i, /webasto/i, /calix/i, /vetokoukku/i, /vetomassa/i, /kuormaliina/i, /kaasupullo/i, /nestekaasu/i, 
+	/kuormansidonta/i, /suolaliemi/i, /marinadi/i, /uunikinnas/i, /patalappu/i, /tiskiaine/i, /tiskiharja/i, /siivilä/i, /sihti/i, /raastinrauta/i, /leikkuulauta/i, /keittiöveitsi/i, /aterimet/i, /juomalasi/i, /lautanen/i, /kulho/i, /persilja/i,   
+	/maidoton/i, /vegaaninen/i, /vähäsuolainen/i, /vähärasvainen/i, /makeutusaine/i, /proteiini/i, /hiilihydraatti/i, /rasvahappo/i, /kofeiini/i, /lihapata/i, /uunilohi/i, /uunijuurekset/i, /tilli/i, /rosolli/i, /pyttipannu/i, /muovirasia/i,
+	/basilika/i, /oregano/i, /timjami/i, /rosmariini/i, /chili/i, /inkivääri/i, /kurkuma/i, /hunaja/i, /siirappi/i, /taikina/i, /leipominen/i, /leipoa/i, /kohotus/i, /hapanjuuri/i, /kakkupohja/i, /köyhät ritarit/i, /raparperi/i, /sadonkorjuu/i, 
+	/kuivuri/i, /lasipurkki/i, /hapatus/i, /buffet/i, /juhlapaikka/i, /juhlatila/i, /hiusväri/i, /saunominen/i, /saunomisen/i, /peseytyminen/i, /kosteussuoja/i, /laattasauma/i, /wc-harja/i, /hajuhaitta/i, /tunkkainen/i, /kuivuminen/i, /liima/i, 
+	/teippi/i, /tiivistys/i, /pistotulppa/i, /valokatkaisin/i, /hälytin/i, /ulkovalo/i, /pihavalo/i, /liiketunnistin/i, /ajastin/i, /lukuvalo/i, /lyhty/i, /ser-jäte/i, /jäteastia/i, /haravointi/i, /pölypussi/i, /pyykkinaru/i, /poistoletku/i, 
+	/letkuliitin/i, /letkunkiristin/i, /lavakaulus/i, /kasvualusta/i, /kalkitus/i, /kanankakka/i, /puuvaja/i, /puuliiteri/i, /pihakaluste/i, /terassi/i, /aitaus/i, /pihapolku/i, /pihasuunnittelu/i, /etanan torjunta/i, /piha-aita/i, /piha aita/i, 
+	/loton numerot/i, /monelta aukeaa/i, /monelta sulkeutuu/i, /suoraveloitus/i, /ikäraja/i, /ikäihminen/i, /ikäihmisten/i, /vanhukset/i, /siivooja/i, /saattaja/i, /ateriatuki/i, /liikkumistuki/i, /valtuudet/i, /oikaisuvaatimus/i, /valituksen/i, 
+	/valitus/i, /todistuksen/i, /tunnistaminen/i, /henkilöllisyys/i, /fintraffic/i, /onnibus/i, /lähijuna/i, /peruttu vuoro/i, /pysäkin/i, /laituri/i, /asemalla/i, /asemalta/i, /satama/i, /lautta/i, /lossi/i, /saaristo/i, /vierailukohde/i, 
+	/yhteysalus/i, /lomakohde/i, /syysloma/i, /wc-paperi/i, /vessapaperi/i, /nenäliina/i, /käsipaperi/i, /pyyhe/i, /kiukaan vastus/i, /kiukaan kivet/i, /pukuhuone/i, /tulitikku/i, /veneen/i, /veneily/i, /venepaikka/i, /pelastusliivi/i, /soutuvene/i, 
+	/venetraileri/i, /martat/i, /marttaliitto/i, /menovinkit/i, /virren sanat/i, /virren numero/i, /haudan kukat/i, /surukimppu/i, /adressi/i, /kukkaseppele/i, /värssy/i, /hyvää uutta vuotta/i, /synttärit/i, /perinte/i, /perinne/i, /lotta svärd/i, 
+	/sankari/i, /sotilasvala/i, /reserviläinen/i, /asevelvollisuus/i, /varusmies/i, /kutsunnat/i, /kertausharjoitus/i, /maanpuolustus/i, /puolustusvoimat/i, /sukuseura/i, /sukukokous/i, /syntyneet/i, /vihityt/i, /kuolleet/i, /muuttaneet/i, /evakko/i, 
+	/evakot/i, /murre/i, /murteet/i, /sivistyssana/i, /vierassana/i, /sudoku/i, /sanapeli/i, /pelikortit/i, /shakki/i, /tammi peli/i, /lautapeli/i, /visailu/i, /visakysymys/i, /visakysymykset/i, /sukan kavennus/i, /silmuk/i, /neula/i, /kudonta/i, 
+	/kangaspuut/i, /matonkude/i, /maton kutominen/i, /puuseppä/i, /puun sorvaus/i, /sorvi/i, /puukko/i, /teroit/i, /hiomakivi/i, /tahko/i, /viila/i, /raspi/i, /höylä/i, /sahapukki/i, /katkaisusaha/i, /jiirisaha/i, /sahanterä/i, /voimanotto/i, 
+	/vetovar/i, /koneurak/i, /urakoitsija/i, /lvi-liike/i, /lvi-asentaja/i, /kaivinkone/i, /maansiirto/i, /sorakuorma/i, /multakuorma/i, /maa-aines/i, /kulkuoikeus/i, /naapuruussuhdelaki/i, /rajapuu/i, /raja-aita/i, /puuaita/i, /lauta-aita/i, 
+	/aitatolppa/i, /portti/i, /portin sarana/i, /vedon tunne/i, /vetoisuus/i, /yläpohja/i, /alapohja/i, /kellari/i, /ullakko/i, /vintti/i, /rossipohja/i, /puhallusvilla/i, /selluvilla/i, /lasivilla/i, /kivivilla/i, /höyrynsulku/i, /aluskatte/i, 
+	/katon kunto/i, /räystäs/i, /lumeste/i, /talotikas/i, /vuotava hana/i, /vuotava wc/i, /pönttö vuotaa/i, /wc vuotaa/i, /pumppukaivo/i, /veden suodatus/i, /kaivoveden tutkimus/i, /veden kovuus/i, /rauta vedessä/i, /kaivon kansi/i, /juomaveden/i, 
+	/vedessä/i, /mangaan/i, /vedenjakelu/i, /numero/i,
 
+	  
 
 	// Finnish Medical Terms
 	/lääketiede/i, /terveys/i, /terveydenhuolto/i, /diagnoosi/i, /ennuste/i, /oire/i, /oireet/i, /sairaushistoria/i, /sairauskertomus/i, /potilaskertomus/i, /epikriisi/i, /lähete/i, /seuranta/i, /kontrollikäynti/i, /erikoislääkäri/i, 
@@ -1601,9 +1704,14 @@
 	/albumiini/i, /elektrolyytti/i, /natrium/i, /kalium/i, /kalsium/i, /B12-vitamiini/i, /ferritiini/i, /sydänfilmi/i, /magneettikuvaus/i, /tietokonetomografia/i, /ultraääni/i, /röntgen/i, /angiografia/i, /sydämen ultraääni/i, 
 	/tähystys/i, /gastroskopia/i, /kolonoskopia/i, /koepala/i, /patologia/i, /histologia/i, /sytologia/i, /radiologia/i, /radiologi/i, /patologi/i, /lääke/i, /lääkitys/i, /resepti/i, /annostus/i, /annos/i, /tabletti/i, /kapseli/i, 
 	/infuusio/i, /suonensisäinen/i, /kipulääke/i, /opioidi/i, /statiini/i, /antikoagulaatio/i, /sisätaudit/i, /gastroenterologia/i, /anestesiologia/i, /oramorfiini/i, /morfiini/i, /rutto/i, /ruton/i, /oire/i, /oireet/i,
-
-
-	//
+	/Psykologi/i, /psyka/i, /diagnosoitiin/i, /diagnosoitu/i, /veren/i, /Masennus/i, /Psykiatri/i, /autismi/i, /autisti/i, /yliopistonapteekki/i, /painolaskuri/i, /hoidon/i, /saira/i, /hyvinvointialue/i, /omaolo/i, /tervey/i, /päivyst/i,
+	/hammas/i, /suuhygienisti/i, /silmä/i, /lukulasit/i, /kuulo/i, /farmaseutti/i, /lääkke/i, /lääkity/i, /haittavaikutus/i, /sivuvaikutus/i, /yhteisvaikutus/i, /särky/i, /ibuprofeeni/i, /panadol/i, /burana/i, /aspiriini/i, /nenäsuihke/i,
+	/vitamiini/i, /rautalisä/i, /duodecim/i, /fimea/i, /omakanta/i, /kurkku/i, /vilustuminen/i, /oireilu/i, /kipua/i, /kipuilee/i, /särkee/i, /pistely/i, /puutuminen/i, /ihottuma/i, /kutina/i, /närästys/i, /vatsatauti/i, /vatsavaiva/i,
+	/mahakipu/i, /selkä/i, /niska/i, /hartia/i, /polvi/i, /nivel/i, /kihti/i, /lihas/i, /suonenveto/i, /pulssi/i, /sydämen/i, /kilpirauhas/i, /munuais/i, /maksa-arvo/i, /veriarvo/i, /tutkimustulos/i, /toipuminen/i, /hieronta/i, /hieroj/i,
+	/hierominen/i, /painonhallinta/i, /laihdutus/i, /painoindeksi/i, /kalorit/i, /ravit/i, /unettomuus/i, /kuorsaus/i, /nukaht/i, /uupumus/i, /stressi/i, /ahdistus/i, /mieliala/i, /apuväline/i, /potilas/i, /ensiapu/i, /viitearvo/i,
+	/desinfiointi/i, /ranne/i, /hygienia/i, /käsivoide/i, /perusvoide/i, /laastari/i, /sideharso/i, /haava/i, /palovamma/i, /mustelma/i, /nenän/i, /kädet/i, /käden/i, /jalat/i, /nilkka/i, /lonkka/i, /lonkan/i, /polven/i, /varvas/i, /sormi/i,
+	/sormet/i, /kynnet/i, /kynsien/i, /syylä/i, /kovettuma/i, /suonikohju/i, /hoidot/i, /laktoosi/i, /jäykkäkouristus/i, /borrelioosi/i, /hengenahdistuksen/i, /rintakipu/i, /rintakehä/i, /melatoniini/i, /nukkuminen/i, /nukkumaanmeno/i,
+	/unirytmi/i, /univaikeus/i, /levottomuus/i, /korvien soiminen/i, /kaihi/i, /näkökyky/i, /näkötesti/i, /proteesin/i,
 
 
 	// Boundaried search regexes (mixed languages)
