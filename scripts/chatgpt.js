@@ -639,14 +639,26 @@
     'there was an error loading the conversation'
   ]);
 
-  const CHATGPT_TEMPORARY_LOAD_RESTRICTION_CUSTOMIZATION = {
-  enabled: true,
-  messageText: 'Emme osanneet koodata sivustoa oikein. Keskustelun lataaminen epäonnistui. Allaoleva nappi on tuossa vaan muodollisuuden tähden',
-  retryButtonText: 'Optimisminappi',
-  showErrorCode: false,
-  errorCodeLabel: 'Virhekoodi',
-  unknownErrorCode: 'Emme me tiedämme'
-};
+  // === Temporary conversation-loading restriction ==============================
+  // Independent of the generic conversation-load error. Set either label to null
+  // to retain its native wording. reloadOnClick uses an ordinary page reload on
+  // an enabled, explicitly clicked Retry button, outside a known cooldown.
+  // No automatic retries, forced enablement or restriction bypass.
+  const CHATGPT_CONVERSATION_TEMPORARY_RESTRICTION_CUSTOMIZATION = {
+    enabled: true,
+    messageText: 'Emme osanneet koodata sivustoa oikein. Keskustelun lataaminen epäonnistui. Allaoleva nappi on tuossa vaan muodollisuuden tähden',
+    retryButtonText: 'Optimisminappi',
+    reloadOnClick: true,
+    showErrorCode: false,
+    errorCodeLabel: 'Virhekoodi',
+    unknownErrorCode: 'Emme me tiedämme'
+  };
+
+  const CHATGPT_CONVERSATION_TEMPORARY_RESTRICTION_NATIVE_LABELS = new Set([
+    'tilapäinen rajoitus estää tämän keskustelun latautumisen. yritä uudelleen myöhemmin.',
+    'a temporary restriction is preventing this conversation from loading. please try again later.',
+    'a temporary restriction prevents this conversation from loading. try again later.'
+  ]);
 
   const CHATGPT_APPEARANCE_RAIL_SHORTCUT = {
     enabled: true,
@@ -1482,10 +1494,7 @@
     return { status: nearest.status, at: nearest.at };
   }
 
-  function braveFoxIsConversationLoadErrorLabel(value) {
-    const label = normalizeText(value);
-    if (CHATGPT_CONVERSATION_LOAD_ERROR_NATIVE_LABELS.has(label)) return true;
-    const settings = CHATGPT_CONVERSATION_LOAD_ERROR_CUSTOMIZATION;
+  function braveFoxMatchesCustomizedLoadErrorLabel(label, settings) {
     const custom = typeof settings.messageText === 'string' ? normalizeText(settings.messageText) : '';
     if (!custom) return false;
     if (label === custom) return true;
@@ -1498,8 +1507,24 @@
     return /^[45]\d\d$/.test(suffix) || suffix === normalizeText(settings.unknownErrorCode || 'SAM');
   }
 
-  function braveFoxConversationLoadErrorText() {
-    const settings = CHATGPT_CONVERSATION_LOAD_ERROR_CUSTOMIZATION;
+  function braveFoxGetConversationLoadErrorSettings(value) {
+    const label = normalizeText(value);
+    if (CHATGPT_CONVERSATION_TEMPORARY_RESTRICTION_NATIVE_LABELS.has(label) ||
+        braveFoxMatchesCustomizedLoadErrorLabel(label, CHATGPT_CONVERSATION_TEMPORARY_RESTRICTION_CUSTOMIZATION)) {
+      return CHATGPT_CONVERSATION_TEMPORARY_RESTRICTION_CUSTOMIZATION;
+    }
+    if (CHATGPT_CONVERSATION_LOAD_ERROR_NATIVE_LABELS.has(label) ||
+        braveFoxMatchesCustomizedLoadErrorLabel(label, CHATGPT_CONVERSATION_LOAD_ERROR_CUSTOMIZATION)) {
+      return CHATGPT_CONVERSATION_LOAD_ERROR_CUSTOMIZATION;
+    }
+    return null;
+  }
+
+  function braveFoxIsConversationLoadErrorLabel(value) {
+    return Boolean(braveFoxGetConversationLoadErrorSettings(value));
+  }
+
+  function braveFoxConversationLoadErrorText(settings = CHATGPT_CONVERSATION_LOAD_ERROR_CUSTOMIZATION) {
     const base = settings.messageText;
     if (settings.showErrorCode !== true) return base;
     const code = braveFoxReliabilityMatchedLoadFailure()?.status || settings.unknownErrorCode || 'SAM';
@@ -1539,6 +1564,12 @@
       braveFoxLoadPanelNode = null;
       braveFoxReliabilityRefreshUi();
       return;
+    }
+    const settings = braveFoxGetConversationLoadErrorSettings(label);
+    if (settings === CHATGPT_CONVERSATION_TEMPORARY_RESTRICTION_CUSTOMIZATION &&
+        settings.enabled && settings.reloadOnClick === true) {
+      const button = getConversationLoadErrorRetryButton(node);
+      if (button) updateConversationRestrictionReloadStatus(button);
     }
     braveFoxLoadPanelCheckTimer = window.setTimeout(braveFoxReliabilityCheckLoadPanel, 2500);
   }
@@ -1875,6 +1906,7 @@
   void resolveConversationAccessToken();
   void synchronizeRoute();
   installNavigationGuards();
+  installConversationRestrictionReload();
   installInteractionGuards();
   installThinkingEffortEdgeLock();
   braveFoxEnhanceTwoStopControls(document);
@@ -17922,22 +17954,69 @@
     return Array.from(container.children).find(child => child.matches('button[type="button"]')) || null;
   }
 
-  function customizeConversationLoadError(scope = document) {
-    const settings = CHATGPT_CONVERSATION_LOAD_ERROR_CUSTOMIZATION;
-    if (!scope) return;
+  function getConversationRestrictionReloadStatus(button) {
+    if (button.matches(':disabled, [aria-disabled="true"]')) return 'native-disabled';
+    const remaining = Math.max(braveFoxReliabilityRemainingMs(),
+      braveFoxReliabilityReadSharedNumber(BRAVEFOX_RELIABILITY_SHARED_COOLDOWN_KEY) - Date.now());
+    return remaining > 0 ? 'cooldown' : 'ready';
+  }
 
-    const messageCustom = settings.enabled && typeof settings.messageText === 'string' ? settings.messageText : null;
-    const retryCustom = settings.enabled && typeof settings.retryButtonText === 'string' ? settings.retryButtonText : null;
+  function updateConversationRestrictionReloadStatus(button) {
+    const status = getConversationRestrictionReloadStatus(button);
+    const attr = 'data-bravefox-restriction-reload-status';
+    if (button.getAttribute(attr) !== status) button.setAttribute(attr, status);
+    // Do not overwrite an existing native tooltip; add only our own explanation.
+    const tooltipAttr = 'data-bravefox-restriction-reload-tooltip';
+    const previous = button.getAttribute(tooltipAttr);
+    const title = button.getAttribute('title');
+    if (title !== null && title !== previous) return;
+    const tooltip = status === 'native-disabled' ? 'ChatGPT on tilapäisesti poistanut napin käytöstä.' :
+      status === 'cooldown' ? 'Tilapäinen odotusaika on vielä käynnissä.' : 'Lataa ChatGPT uudelleen';
+    if (title !== tooltip) button.setAttribute('title', tooltip);
+    if (previous !== tooltip) button.setAttribute(tooltipAttr, tooltip);
+  }
+
+  function installConversationRestrictionReload() {
+    // Window capture runs before document/React handlers, including in Chromium
+    // PWAs. Resolve the current control on every genuine click, not at render time.
+    window.addEventListener('click', event => {
+      const settings = CHATGPT_CONVERSATION_TEMPORARY_RESTRICTION_CUSTOMIZATION;
+      if (!settings.enabled || settings.reloadOnClick !== true || !event.isTrusted || event.defaultPrevented) return;
+      const button = event.target instanceof Element ? event.target.closest('button[type="button"]') : null;
+      if (!button) return;
+      const container = button.closest(CHATGPT_CONVERSATION_LOAD_ERROR_SELECTOR);
+      if (!container?.isConnected || getConversationLoadErrorRetryButton(container) !== button ||
+          braveFoxGetConversationLoadErrorSettings(getConversationLoadErrorLabelNode(container)?.nodeValue) !== settings) return;
+      const label = normalizeText(button.textContent);
+      if (!CHATGPT_CONVERSATION_LOAD_RETRY_NATIVE_LABELS.has(label) &&
+          label !== normalizeText(settings.retryButtonText)) return;
+      updateConversationRestrictionReloadStatus(button);
+      // Respect native disabled controls and all known cooldowns. No synthetic
+      // click, forced enablement, automatic retry or change to request limits.
+      if (getConversationRestrictionReloadStatus(button) !== 'ready') return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      try { braveFoxReliabilitySaveDraft(); } catch {}
+      location.reload();
+    }, true);
+  }
+
+  function customizeConversationLoadError(scope = document) {
+    if (!scope) return;
 
     const apply = container => {
       const messageNode = getConversationLoadErrorLabelNode(container);
       if (!messageNode) return;
 
       const messageLabel = normalizeText(messageNode.nodeValue);
-      if (!braveFoxIsConversationLoadErrorLabel(messageLabel)) return;
+      const settings = braveFoxGetConversationLoadErrorSettings(messageLabel);
+      if (!settings) return;
+
+      const messageCustom = settings.enabled && typeof settings.messageText === 'string' ? settings.messageText : null;
+      const retryCustom = settings.enabled && typeof settings.retryButtonText === 'string' ? settings.retryButtonText : null;
 
       // Match the retry control in either known layout, not an unrelated button.
-      // Edit text nodes in place so React's native click handler and markup survive.
+      // Edit text nodes in place so React's native control and markup survive.
       const retryButton = getConversationLoadErrorRetryButton(container);
       if (!retryButton) return;
       braveFoxReliabilityMarkLoadPanel(container);
@@ -17946,19 +18025,26 @@
       let retryNode = null;
       for (let textNode = walker.nextNode(); textNode; textNode = walker.nextNode()) {
         const label = normalizeText(textNode.nodeValue);
-        if (CHATGPT_CONVERSATION_LOAD_RETRY_NATIVE_LABELS.has(label) || label === normalizeText(retryCustom)) {
+        if (CHATGPT_CONVERSATION_LOAD_RETRY_NATIVE_LABELS.has(label) ||
+            (label && (label === normalizeText(retryCustom) ||
+              label === normalizeText(CHATGPT_CONVERSATION_LOAD_ERROR_CUSTOMIZATION.retryButtonText) ||
+              label === normalizeText(CHATGPT_CONVERSATION_TEMPORARY_RESTRICTION_CUSTOMIZATION.retryButtonText)))) {
           retryNode = textNode;
           break;
         }
       }
       if (!retryNode) return;
+      if (settings === CHATGPT_CONVERSATION_TEMPORARY_RESTRICTION_CUSTOMIZATION &&
+          settings.enabled && settings.reloadOnClick === true) {
+        updateConversationRestrictionReloadStatus(retryButton);
+      }
 
       if (messageCustom !== null) {
         // Text nodes preserve ChatGPT's native controls; pre-line renders configured newlines.
         if (messageCustom.includes('\n') && messageNode.parentElement) {
           messageNode.parentElement.style.whiteSpace = 'pre-line';
         }
-        const displayText = braveFoxConversationLoadErrorText();
+        const displayText = braveFoxConversationLoadErrorText(settings);
         if (messageNode.nodeValue !== displayText) messageNode.nodeValue = displayText;
       }
       if (retryCustom !== null && retryNode.nodeValue !== retryCustom) retryNode.nodeValue = retryCustom;
@@ -20003,53 +20089,7 @@
     scheduleProtectedLibraryReconcileBurst();
   }
 
-  function isBraveFoxCustomRetryButton(button) {
-    if (!(button instanceof HTMLButtonElement)) return false;
-    const label = normalizeText(button.textContent || button.getAttribute('aria-label') || '');
-    if (!label) return false;
-    if (label === normalizeText(CHATGPT_TEMPORARY_LOAD_RESTRICTION_CUSTOMIZATION.retryButtonText || '')) return true;
-    if (label === normalizeText(CHATGPT_CONVERSATION_LOAD_ERROR_CUSTOMIZATION.retryButtonText || '')) return true;
-    return CHATGPT_CONVERSATION_LOAD_RETRY_NATIVE_LABELS.has(label);
-  }
-
-  function findCustomErrorContainerForButton(button) {
-    if (!(button instanceof Element)) return null;
-    let node = button.parentElement;
-    while (node && node !== document.body) {
-      const nodeText = normalizeText(node.textContent || '');
-      if (
-        nodeText.includes(normalizeText(CHATGPT_TEMPORARY_LOAD_RESTRICTION_CUSTOMIZATION.messageText || '')) ||
-        nodeText.includes(normalizeText(CHATGPT_CONVERSATION_LOAD_ERROR_CUSTOMIZATION.messageText || '')) ||
-        nodeText.includes('tilapäinen rajoitus') ||
-        nodeText.includes('unable to load conversation') ||
-        nodeText.includes('keskustelun lataaminen epäonnistui')
-      ) return node;
-      node = node.parentElement;
-    }
-    return null;
-  }
-
-  function installChatGptRetryFallback() {
-    if (document.documentElement.hasAttribute('data-bravefox-retry-fallback-installed')) return;
-    document.documentElement.setAttribute('data-bravefox-retry-fallback-installed', 'true');
-
-    document.addEventListener('click', event => {
-      const button = event.target instanceof Element ? event.target.closest('button') : null;
-      if (!(button instanceof HTMLButtonElement)) return;
-      if (!isBraveFoxCustomRetryButton(button)) return;
-      const container = findCustomErrorContainerForButton(button);
-      if (!container) return;
-      event.preventDefault();
-      event.stopPropagation();
-      event.stopImmediatePropagation();
-      window.setTimeout(() => {
-        try { location.reload(); } catch { window.location.href = window.location.href; }
-      }, 20);
-    }, true);
-  }
-
   startProtectedLibraryGuard();
-  installChatGptRetryFallback();
 
   console.log(
     `[BraveFox Enhancer] ChatGPT SPA/UI protection active (${IS_ANDROID ? 'Android-optimized' : 'desktop-optimized'}, low-overhead routing).`
