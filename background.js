@@ -558,6 +558,7 @@ const allowedSites = new Set([
 	"namethatporn.com",
 	"nudography.com",
 	"redgifs.com",
+	"dailywrestling.cc",
 ]);
 
 // Dedicated high-priority DNR allow rule. This immediately overrides any older

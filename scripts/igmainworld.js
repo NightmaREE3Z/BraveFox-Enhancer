@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         IGCleaner's Main World Script
-// @version	 29.9.4
-// @date	 2026-11-17
+// @version	 30.1.3
+// @date	 2026-12-04
 // @description  Trying to make my Instagram experience tolerable.
 // @match        *://www.instagram.com/*
 // @match        *://www.instagram.com/?next=%2F/*

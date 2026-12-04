@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         IGCleaner
-// @version	 29.9.4
-// @date	 2026-11-17
+// @version	 30.1.3
+// @date	 2026-12-04
 // @description  Trying to make my Instagram experience tolerable.
 // @match        *://www.instagram.com/*
 // @match        *://www.instagram.com/?next=%2F/*
@@ -74,6 +74,9 @@
                         /* V361: text-verified Notifications suggestion module.
                            JS applies this marker before paint; the marker is removed if
                            React recycles the same wrapper for another Notifications tab. */
+                        /* V363: verified notification rows and follow/request actions. */
+                        div[data-ig-notifications-row-blocked-v363="1"],
+                        div[data-ig-notifications-action-hidden-v363="1"],
                         div[data-ig-notifications-suggested-v361="1"] {
                             display: none !important;
                             visibility: hidden !important;
@@ -132,6 +135,83 @@
 
         const normalize = value => String(value || '').replace(/\s+/g, ' ').trim().toLowerCase();
 
+        // V363: only the captured pressable notification row and its action shell.
+        // Never collapse the containing tab/drawer, and never match an ordinary profile button.
+        const ROW_ATTR = 'data-ig-notifications-row-blocked-v363';
+        const ACTION_ATTR = 'data-ig-notifications-action-hidden-v363';
+        const ROW = 'div[data-pressable-container="true"].x6s0dn4.x1q4h3jn.x78zum5:has(> div.x1iyjqo2)';
+        const ACTION = 'div.x2lah0s.x14ju556.x1diwwjn:has(> button._aswp._aswr._asw_._asx2)';
+        const ACTION_LABELS = new Set(['seuraa', 'pyydetty', 'follow', 'requested', 'follow back', 'seuraa takaisin']);
+        const CANDIDATES = `${ROW}, ${ACTION}, [${ROW_ATTR}], [${ACTION_ATTR}]`;
+        const SCOPE_SIGNAL = 'h1, h2, h3, [role="heading"], button, [role="button"], [role="tab"], svg[aria-label="Sulje"], svg[aria-label="Close"]';
+        const SCOPE_LABELS = new Set(['ilmoitukset', 'notifications', 'kaikki', 'all', 'seuraamasi henkilöt', 'people you follow', 'seuraamiset', 'follows', 'following', 'merkitty', 'merkinnät', 'tagged', 'mentions', 'sulje', 'close']);
+        const verifiedSurfaces = new Set();
+
+        function rowBlocked(row) {
+            // Use the shared Unicode-aware regex matcher and overlapping allowed spans,
+            // plus exact account rules. Do not inspect URL query strings or image URLs.
+            const texts = collectRowTexts(row);
+            for (const link of row.querySelectorAll('a[href]')) {
+                const match = (link.getAttribute('href') || '').match(/^\/([a-z0-9._]{1,30})\/?$/i);
+                if (!match) continue;
+                const username = match[1].toLowerCase();
+                if (instagramAccountsSet.has(username)) return true;
+                texts.push(username);
+            }
+            return texts.some(value => keywordsToHide.some(rx => keywordRegexMatchesOutsideAllowedSpan(rx, value)));
+        }
+
+        function syncNotificationCandidate(candidate) {
+            try {
+                if (!candidate?.isConnected) return;
+                const isRow = candidate.matches(ROW);
+                const isAction = candidate.matches(ACTION);
+                const scope = (isRow || isAction) && ig2955IsNotificationsSurfaceElementV362(candidate, true);
+                if (scope) verifiedSurfaces.add(scope);
+                if (scope && isRow && rowBlocked(candidate)) candidate.setAttribute(ROW_ATTR, '1');
+                else candidate.removeAttribute(ROW_ATTR);
+                const button = isAction && candidate.querySelector(':scope > button._aswp._aswr._asw_._asx2');
+                const label = button && normalize(button.textContent || button.getAttribute('aria-label'));
+                if (scope && button && ACTION_LABELS.has(label)) candidate.setAttribute(ACTION_ATTR, '1');
+                else candidate.removeAttribute(ACTION_ATTR);
+            } catch {}
+        }
+
+        function collectNotificationCandidates(node, out, descendants = true) {
+            if (!node || node.nodeType !== 1) return;
+            if (node.matches?.(CANDIDATES)) out.add(node);
+            // A button is nested in a row: recheck both owners when its content changes.
+            for (const selector of [ROW, ACTION, `[${ROW_ATTR}]`, `[${ACTION_ATTR}]`]) {
+                const owner = node.closest?.(selector);
+                if (owner) out.add(owner);
+            }
+            if (descendants) node.querySelectorAll?.(CANDIDATES).forEach(item => out.add(item));
+        }
+
+        function collectScopeChange(node, out) {
+            if (!node || node.nodeType !== 1) return;
+            const signal = node.closest?.(SCOPE_SIGNAL);
+            if (!signal) return;
+            const label = normalize(signal.textContent);
+            const aria = normalize(signal.getAttribute('aria-label'));
+            // Re-evaluate the exact old shell if a heading/tab is recycled or removed.
+            if (signal.matches('h1,h2,h3,[role="heading"]') || SCOPE_LABELS.has(label) || SCOPE_LABELS.has(aria)) {
+                for (const surface of verifiedSurfaces) {
+                    if (!surface.isConnected) { verifiedSurfaces.delete(surface); continue; }
+                    if (surface.contains(signal)) collectNotificationCandidates(surface, out);
+                }
+                const scope = ig2955IsNotificationsSurfaceElementV362(signal, true);
+                if (scope) collectNotificationCandidates(scope, out);
+            }
+        }
+
+        function syncNotificationRows() {
+            try {
+                for (const surface of verifiedSurfaces) if (!surface.isConnected) verifiedSurfaces.delete(surface);
+                document.querySelectorAll(CANDIDATES).forEach(syncNotificationCandidate);
+            } catch {}
+        }
+
         function qualifies(section) {
             try {
                 if (!section?.matches?.(SELECTOR)) return false;
@@ -173,6 +253,7 @@
 
         function syncAll() {
             try { document.querySelectorAll(SELECTOR).forEach(syncSection); } catch {}
+            syncNotificationRows();
         }
 
         window.__ig2955SyncNotificationSuggestionsV361 = syncAll;
@@ -182,13 +263,38 @@
                 syncAll();
                 if (window.__ig2955NotificationSuggestionsObserverV361) return;
                 const observer = new MutationObserver(mutations => {
+                    const candidates = new Set();
                     for (const mutation of mutations) {
                         const target = mutation.target?.nodeType === 1 ? mutation.target : mutation.target?.parentElement;
-                        if (target) syncFrom(target);
-                        for (const node of mutation.addedNodes || []) syncFrom(node);
+                        if (target) {
+                            if (mutation.type !== 'attributes') syncFrom(target);
+                            collectNotificationCandidates(target, candidates, mutation.type === 'childList');
+                            collectScopeChange(target, candidates);
+                        }
+                        for (const node of mutation.addedNodes || []) {
+                            syncFrom(node);
+                            collectNotificationCandidates(node, candidates);
+                            collectScopeChange(node, candidates);
+                            node.querySelectorAll?.(SCOPE_SIGNAL).forEach(signal => {
+                                if (SCOPE_LABELS.has(normalize(signal.textContent)) || SCOPE_LABELS.has(normalize(signal.getAttribute('aria-label')))) collectScopeChange(signal, candidates);
+                            });
+                        }
+                        for (const node of mutation.removedNodes || []) {
+                            if (node.nodeType !== 1) continue;
+                            if (!node.matches?.(SCOPE_SIGNAL) && !node.querySelector?.(SCOPE_SIGNAL)) continue;
+                            for (const surface of verifiedSurfaces) {
+                                if (!surface.isConnected) { verifiedSurfaces.delete(surface); continue; }
+                                if (target && surface.contains(target)) collectNotificationCandidates(surface, candidates);
+                            }
+                        }
                     }
+                    // MutationObserver callbacks run before rendering; no timer or frame delay.
+                    candidates.forEach(syncNotificationCandidate);
                 });
-                observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+                observer.observe(document.documentElement, {
+                    childList: true, subtree: true, characterData: true,
+                    attributes: true, attributeFilter: ['href', 'alt', 'title', 'aria-label', 'class', 'data-pressable-container']
+                });
                 window.__ig2955NotificationSuggestionsObserverV361 = observer;
             } catch {}
         };
@@ -467,6 +573,7 @@ const __ig2955HashtagRegexCache = new WeakMap();
 const allowedWordsLower = allowedWords.map(w => w.toLowerCase());
 const instagramAccountsToHideLower = instagramAccountsToHide.map(a => a.toLowerCase());
 const instagramAccountsSet = new Set(instagramAccountsToHideLower);
+try { window.__ig2955SyncNotificationSuggestionsV361?.(); } catch {}
 
 
 // ===== TikTok SPA filtering — shared Instagram regexes and account list =====
@@ -2822,6 +2929,7 @@ function scheduleInstagramKeywordConfigPublish() {
         instagramKeywordConfigPublishTimer = setTimeout(() => {
             instagramKeywordConfigPublishTimer = null;
             publishInstagramKeywordConfigToMainWorld();
+            try { window.__ig2955SyncNotificationSuggestionsV361?.(); } catch {}
         }, 100);
     } catch {}
 }
@@ -3297,7 +3405,7 @@ function isInstagramLikesSurfaceElementV352(element) {
 // semantic shell (Notifications heading + multiple native filter tabs + close button)
 // and reserve it from every generic collapse path. The dedicated V361 suggestion
 // hider remains independent and can still remove only its verified recommendation module.
-function ig2955IsNotificationsSurfaceElementV362(element) {
+function ig2955IsNotificationsSurfaceElementV362(element, returnShell = false) {
     try {
         if (!element || element.nodeType !== 1) return false;
         const HEADING = new Set(['ilmoitukset', 'notifications']);
@@ -3345,7 +3453,7 @@ function ig2955IsNotificationsSurfaceElementV362(element) {
                 if (rect.width > maxWidth) continue;
                 if (rect.left > 80) continue;
             }
-            return true;
+            return returnShell ? candidate : true;
         }
     } catch {}
     return false;

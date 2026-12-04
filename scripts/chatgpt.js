@@ -845,7 +845,12 @@
   // still render the old "tracking-announcement-body" or data-testid banners.
   // Match announcement-specific wrappers only, never arbitrary closeable alerts,
   // asides, chat messages, attachment panels or account warnings.
+  // New hashed banner shell (including Astra/Pro upsells): match the accessible
+  // dismissal label, not the generated class names, so CSS catches it before paint.
+  const CHATGPT_HASHED_BANNER_CLOSE_SELECTOR = 'button:is([aria-label="Ohita ChatGPT-banneri" i], [aria-label="Dismiss ChatGPT banner" i])';
+  const CHATGPT_HASHED_BANNER_SELECTOR = `aside:has(> div > ${CHATGPT_HASHED_BANNER_CLOSE_SELECTOR})`;
   const CHATGPT_NATIVE_BANNER_SELECTOR = [
+    CHATGPT_HASHED_BANNER_SELECTOR,
     'aside:has(> div[class*="dismiss-"] > button[aria-label*="banner" i])',
     'aside.relative.isolate.flex.w-full.overflow-hidden.bg-surface:has(.tracking-announcement-body)',
     ':is(aside, section, div)[data-testid*="banner" i]:has(button[aria-label*="dismiss" i], button[aria-label*="close" i], button[aria-label*="sulje" i], button[data-testid="close-button"])',
@@ -2816,6 +2821,8 @@
       :is(${CHATGPT_NATIVE_BANNER_SELECTOR}):not([${CHATGPT_NATIVE_BANNER_ALLOWED_ATTR}="true"]),
       html.${CHATGPT_PROMOTIONAL_BANNER_ROOT_CLASS}
       div[class*="container-"]:has(> aside > div[class*="dismiss-"] > button[aria-label*="banner" i]):not(:has(> aside[${CHATGPT_NATIVE_BANNER_ALLOWED_ATTR}="true"])),
+      html.${CHATGPT_PROMOTIONAL_BANNER_ROOT_CLASS}
+      div.w-full:has(> div:only-child > aside:only-child:not([${CHATGPT_NATIVE_BANNER_ALLOWED_ATTR}="true"]) > div > ${CHATGPT_HASHED_BANNER_CLOSE_SELECTOR}),
       html.${CHATGPT_PROMOTIONAL_BANNER_ROOT_CLASS}
       div.flex.w-full.flex-col:has(> aside.relative.isolate.flex.w-full.overflow-hidden.bg-surface:only-child):not(:has(> aside[${CHATGPT_NATIVE_BANNER_ALLOWED_ATTR}="true"])) {
         display: none !important;
