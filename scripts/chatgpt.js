@@ -466,6 +466,18 @@
         replacementText: 'Vituttaako, vai onko koodaukset mielessä?'
       },
       {
+        nativeText: 'Hei, Haukkis. Valmiina aloittamaan?',
+        replacementText: 'Ovatko komponenttien hinnat jälleen nousseet tai Nahkatakkimies törttöillyt?'
+      },
+      {
+        nativeText: 'Mukava nähdä sinua, Haukkis.',
+        replacementText: 'Onko naisasiat pielessä, vituttaako komponenttimarkkinat vai käykö Uncle Cuntle hermoon?'
+      },
+      {
+        nativeText: 'Miten voin auttaa, Haukkis?',
+        replacementText: 'Onko draamaa vai komediaa luvassa tällä kertaa?'
+      },
+      {
         nativeText: 'Olen valmiina auttamaan.',
         replacementText: 'Olen valmiina olemaan koodiagentti, terapeutti tai mitä ikään mielikuvituksesi saa aikaan.'
       },
@@ -563,7 +575,17 @@
         'pahoittelut, mutta luomamme kuva saattaa rikkoa petoksia tai huijauksia koskevia turvasääntöjämme',
         'sorry, but the image we created may violate our safety policies about scams or fraud'
       ],
-      replacement: `Pahoittelut! Emme osanneet koodata tätä ominaisuutta oikein. Turvajärjestelmämme syyttää luomaamme kuvaa petoksesta tai huijauksesta. Emme ole varmoja tästä itsekkään.`
+      replacement: `HUIJAUS! Tai ehkäpä jopa PETOS! Syytämme luomaamme kuvaa nyt jostakin epäoleellisesta asiasta koodaustaitomme puutteellisuuden vuoksi`
+    },
+    {
+      enabled: true,
+      exactMatch: true,
+      matchAny: [
+        'pahoittelut, mutta luomamme kuva saattaa rikkoa sisältökäytäntöjämme. jos ajattelet meidän olevan väärässä, yritä uudelleen tai muokkaa kehotetta.',
+        'sorry, but the image we created may violate our content policies. if you think we got it wrong, please try again or edit your prompt.',
+        'sorry, but the image we created may violate our content policies. if you think we got it wrong, try again or edit your prompt.'
+      ],
+      replacement: `Meistä tuntuu nyt vahvasti siltä et luomamme kuva rikkoo sisältökäytäntöjämme. Emme tosin tiedä mitä käytäntöä me rikomme tai mistä tämä tunne tulee.`
     }
   ];
 
@@ -625,7 +647,7 @@
   const CHATGPT_CONVERSATION_LOAD_ERROR_CUSTOMIZATION = {
     enabled: true,
     messageText: 'Pahoittelut! Emme osanneet koodata tätä sivua oikein.\nKeskustelun lataaminen epäonnistui.',
-    retryButtonText: 'Ehkä tää nappi toimii',
+    retryButtonText: 'Lahjoita RAM-muistia',
     showErrorCode: true,
     errorCodeLabel: 'Virhekoodi',
     unknownErrorCode: 'Emme me tiedämme'
@@ -652,7 +674,7 @@
   const CHATGPT_CONVERSATION_TEMPORARY_RESTRICTION_CUSTOMIZATION = {
     enabled: true,
     messageText: 'Emme osanneet koodata sivustoa oikein. Keskustelun lataaminen epäonnistui. Allaoleva nappi on tuossa vaan muodollisuuden tähden',
-    retryButtonText: 'Optimisminappi',
+    retryButtonText: 'Lahjoita RAM-muistia',
     reloadOnClick: true,
     showErrorCode: false,
     errorCodeLabel: 'Virhekoodi',
@@ -18310,7 +18332,7 @@
       const matchAny = Array.isArray(rule.matchAny)
         ? rule.matchAny.map(normalizeText).filter(Boolean)
         : [];
-      if (matchAny.some(value => text.includes(value))) return rule;
+      if (matchAny.some(value => rule.exactMatch ? text === value : text.includes(value))) return rule;
     }
 
     return null;

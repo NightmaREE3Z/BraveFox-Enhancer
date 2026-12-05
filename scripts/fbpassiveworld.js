@@ -1,4 +1,4 @@
-// BraveFox Enhancer 29.9.5 — passive Facebook caption observer, MAIN world.
+// BraveFox Enhancer 30.1.3 — passive Facebook caption observer, MAIN world.
 // Reads bounded feed GraphQL responses and initial Relay JSON; never changes
 // requests, cursors, response objects, post DOM, scroll position, or approvals.
 (() => {

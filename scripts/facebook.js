@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FBCleaner
-// @version	 30.0.4
-// @date	 2026-11-24
+// @version	 30.1.3
+// @date	 2026-12-05
 // @description  Makes my Facebook experience less terrible.
 // @match        *://*.facebook.com/*
 // @grant        none
@@ -220,6 +220,39 @@ try {
     };
 } catch (e) {}
 
+// ===== v332: keep mounted background feeds outside native modal immunity =====
+const FB_MODAL_NATIVE_ROOT_V332 = '[role="dialog"], [role="menu"], [role="listbox"], [role="tooltip"], [data-pagelet="MediaViewer_Sidebar"], [data-pagelet="TahoeRightRail"], [data-pagelet="MediaViewerPhoto"], [data-pagelet*="Notification" i]';
+const FB_MODAL_FEED_UNIT_V332 = '[role="feed"] div[aria-posinset], [role="feed"] > [role="article"], div[data-pagelet^="FeedUnit_"], div[data-pagelet^="TimelineFeedUnit_"]';
+const FB_MODAL_OPEN_ROOT_V332 = '[role="dialog"]:not([aria-hidden="true"]):not([hidden]), [data-pagelet="MediaViewerPhoto"]:not([hidden]):not([aria-hidden="true"]), [data-pagelet="TahoeRightRail"]:not([hidden]):not([aria-hidden="true"]), [data-pagelet="MediaViewer_Sidebar"]:not([hidden]):not([aria-hidden="true"])';
+const FB_MODAL_BACKGROUND_UNIT_V332 = `:is(${FB_MODAL_FEED_UNIT_V332}):not(:where(:is(${FB_MODAL_NATIVE_ROOT_V332}) *)):not(:has(:is(${FB_MODAL_NATIVE_ROOT_V332}):not([role="menu"]):not([role="tooltip"]):not([role="listbox"])))`;
+const isFBMediaViewerPathV332 = () => /^\/(?:photo|photos)(?:\.php)?(?:\/|$)/i.test(location.pathname || '');
+const isFBBackgroundFeedContentV332 = element => {
+    try {
+        if (!element?.closest || element.closest(FB_MODAL_NATIVE_ROOT_V332)) return false;
+        return !!element.closest(`[role="feed"], ${FB_MODAL_FEED_UNIT_V332}`);
+    } catch (e) { return false; }
+};
+const isFBLocalFeedCommentV332 = element => {
+    try {
+        if (!isFBBackgroundFeedContentV332(element)) return false;
+        if (element.matches?.(`[role="feed"], ${FB_MODAL_FEED_UNIT_V332}`)) return false;
+        const article = element.closest('[role="article"]');
+        if (article?.parentElement?.closest('[role="article"]')) return true;
+        return !!element.closest('[data-testid*="comment" i], [aria-label*="comment" i], [aria-label*="komment" i], [aria-label*="reply" i], [aria-label*="vastaa" i]');
+    } catch (e) { return false; }
+};
+const isFBBackgroundFeedContainerV332 = element => {
+    try {
+        if (!element?.closest || element.closest(FB_MODAL_NATIVE_ROOT_V332)) return false;
+        if (isFBBackgroundFeedContentV332(element)) return true;
+        return !!element.querySelector?.(FB_MODAL_BACKGROUND_UNIT_V332);
+    } catch (e) { return false; }
+};
+const syncFBModalMediaRouteV332 = () => {
+    try { document.documentElement?.classList.toggle('fb-modal-media-route-v332', isFBMediaViewerPathV332()); }
+    catch (e) {}
+};
+
 // ===== v311: immediate paint boundary for undecided feed posts =====
 // Content-bearing cards are concealed from document-start until the canonical
 // scanner approves or bans them. Unlike the experimental v103 gate, this adds
@@ -241,6 +274,7 @@ const syncFBEarlyFeedGateV311 = () => {
             isFBWrestlingPagePathV331(path) || isFBWrestlingPageHeadingV331(path));
         const postSurface = !notificationOpenedPostV331 &&
             !/^\/(?:messages|messenger|notifications|ilmoitukset|search)(?:\/|$)/.test(path);
+        syncFBModalMediaRouteV332();
         html.classList.toggle('fb-early-home-feed-v311', home);
         html.classList.toggle('fb-early-supported-page-v311', supported);
         html.classList.toggle('fb-early-post-surface-v331', postSurface);
@@ -300,6 +334,26 @@ const syncFBEarlyFeedGateV311 = () => {
                 visibility: hidden !important;
                 opacity: 0 !important;
                 pointer-events: none !important;
+            }
+            /* v332: a modal is not a new policy for its retained background feed.
+               Match only real feed units OUTSIDE native surfaces, even if React changes
+               the URL or applies aria-hidden to the background. The ancestor opacity
+               prevents a descendant's comment immunity from painting through the gate. */
+            html:is(:has(:is(${FB_MODAL_OPEN_ROOT_V332})), .fb-modal-media-route-v332):not(.fb-messenger-native-v54) ${FB_MODAL_BACKGROUND_UNIT_V332}:not(.fb-post-approved):not(.fb-feed-unit-approved):not(.fb-trusted-profile-post-v50):not(.fb-post-banned):not(.fb-element-banned):not(:has(.fb-post-approved, .fb-feed-unit-approved)):is(:not(:has([data-visualcompletion="loading-state"])), :has([data-ad-rendering-role="story_message"], [data-ad-preview="message"], [data-ad-comet-preview="message"])) {
+                visibility: hidden !important;
+                opacity: 0 !important;
+                pointer-events: none !important;
+                animation: none !important;
+                transition: none !important;
+            }
+            /* Terminal bans remain stronger than native reveal CSS. Scope to posts,
+               not comment rows, and do not make a recycled DOM node permanently banned. */
+            :is(html, #fb-modal-background-priority-v332) ${FB_MODAL_BACKGROUND_UNIT_V332}:is(.fb-post-banned, .fb-element-banned, .fb-feed-slot-banned-v49) {
+                display: none !important;
+                visibility: hidden !important;
+                opacity: 0 !important;
+                pointer-events: none !important;
+                content-visibility: hidden !important;
             }
             /* Only feed post units, never header, search, comments, dialogs or chat. */
             html.fb-early-home-feed-v311 :is([role="feed"] div[aria-posinset], [role="feed"] > [role="article"], div[data-pagelet^="FeedUnit_"], div[data-pagelet^="TimelineFeedUnit_"]):not(.fb-post-approved):not(.fb-feed-unit-approved):not(.fb-post-banned):not(.fb-element-banned):not([data-fb-v25-scan-complete="1"]):not(:has(.fb-post-approved, .fb-feed-unit-approved)):is(:not(:has([data-visualcompletion="loading-state"])), :has([data-ad-rendering-role="story_message"], [data-ad-preview="message"], [data-ad-comet-preview="message"])),
@@ -1628,7 +1682,7 @@ const isFBActiveCommentOverlay = (root = document) => {
 
         for (let i = 0; i < dialogs.length; i++) {
             const dialog = dialogs[i];
-            if (!dialog || isNotificationPanelElement(dialog)) continue;
+            if (!dialog || dialog.hidden || dialog.getAttribute?.('aria-hidden') === 'true' || isNotificationPanelElement(dialog)) continue;
             const aria = dialog.getAttribute?.('aria-label') || '';
             const text = String(dialog.textContent || '').slice(0, 1800);
             if (commentTextLooksLikeCommentUI(aria + ' ' + text)) return true;
@@ -1657,6 +1711,8 @@ const updateFBCommentOverlayClass = () => {
 const clearFBHideAndScanClasses = (element) => {
     try {
         if (!element || !element.classList) return;
+        // A feed post (or a main wrapper containing the feed) is never a native comment scope.
+        if (isFBBackgroundFeedContainerV332(element) && !isFBLocalFeedCommentV332(element)) return;
         const hadFBCleanerHardHide = hasFBCleanerHardHideClass(element);
         if (hadFBCleanerHardHide) clearFBCleanerHideStylesOnly(element);
         element.classList.add('fb-comments-protected', 'fb-post-approved', 'fb-feed-unit-approved', 'fb-post-processed');
@@ -1689,6 +1745,12 @@ const isFBCommentSurfaceElement = (element) => {
         // v36: On real /search/ pages, [role="article"] means a search result/post result.
         // Do not let comment immunity protect these from search filtering.
         if (/\/search(?:\/|$)/i.test(location.pathname || '') && element.closest('[role="main"]')) return false;
+        // Background FeedUnits must not inherit route-wide notification immunity.
+        // Real nested comment rows still use the local checks below.
+        const backgroundPostV332 = isFBBackgroundFeedContentV332(element);
+        if (backgroundPostV332 && (element.matches?.(FB_MODAL_FEED_UNIT_V332) ||
+            (element.matches?.('[role="article"]') && !element.parentElement?.closest('[role="article"]')))) return false;
+        if (!backgroundPostV332 && element.matches?.('[role="main"]') && isFBBackgroundFeedContainerV332(element)) return false;
         if (element.classList && element.classList.contains('fb-comments-protected')) return true;
         // Notifications have their own native-protection layer. Do not also mark them as
         // comment surfaces, or we risk forcing hidden notification internals visible.
@@ -1713,12 +1775,13 @@ const isFBCommentSurfaceElement = (element) => {
         // Full comment/permalink URLs: the opened post/comment surface is native territory.
         if (isFBCommentUrl(window.location.href)) {
             if (element.closest('[role="dialog"], [data-pagelet="MediaViewer_Sidebar"], [data-pagelet="TahoeRightRail"], [data-pagelet="MediaViewerPhoto"]')) return true;
-            if (element.closest('[role="main"]') && !element.closest('[role="feed"]')) return true;
+            if (element.closest('[role="main"]') && !backgroundPostV332 && !isFBBackgroundFeedContainerV332(element)) return true;
         }
 
         // Notification-opened posts/pages are also native territory.
         if (isFBNoPostScanUrl(window.location.href)) {
-            if (element.closest('[role="main"], [role="dialog"], [data-pagelet="MediaViewer_Sidebar"], [data-pagelet="TahoeRightRail"], [data-pagelet="MediaViewerPhoto"]')) return true;
+            if (element.closest('[role="dialog"], [data-pagelet="MediaViewer_Sidebar"], [data-pagelet="TahoeRightRail"], [data-pagelet="MediaViewerPhoto"]')) return true;
+            if (element.closest('[role="main"]') && !backgroundPostV332 && !isFBBackgroundFeedContainerV332(element)) return true;
         }
     } catch (e) {}
     return false;
@@ -1745,12 +1808,18 @@ const protectFBCommentSurfaces = (root = document) => {
 
         const scopes = [];
         const addScope = (el) => {
-            if (!el || scopes.includes(el) || isNotificationPanelElement(el)) return;
+            if (!el || scopes.includes(el) || isNotificationPanelElement(el) || (isFBBackgroundFeedContainerV332(el) && !isFBLocalFeedCommentV332(el))) return;
             scopes.push(el);
         };
 
         if (scanRoot.nodeType === 1 && isFBCommentSurfaceElement(scanRoot)) {
-            addScope(scanRoot.closest?.('[role="dialog"], [data-pagelet="MediaViewer_Sidebar"], [data-pagelet="TahoeRightRail"], [role="main"]') || scanRoot);
+            if (isFBLocalFeedCommentV332(scanRoot)) {
+                // Restore only the actual nested comment or comment control, never its post.
+                const article = scanRoot.closest?.('[role="article"]');
+                addScope(article && isFBLocalFeedCommentV332(article) ? article : scanRoot);
+            } else {
+                addScope(scanRoot.closest?.('[role="dialog"], [data-pagelet="MediaViewer_Sidebar"], [data-pagelet="TahoeRightRail"], [role="main"]') || scanRoot);
+            }
         }
 
         if (activeOverlay) {
@@ -3166,7 +3235,7 @@ const injectInlineCSS = () => {
            Facebook renders comments as role="article", so the global feed prehide must not
            collapse comment rows or notification-opened post surfaces. JS also removes any old
            hard-hide classes/inline styles from these nodes. */
-        html.fb-native-post-noscan-v33 [role="main"] [role="article"],
+        html.fb-native-post-noscan-v33 [role="main"] [role="article"]:not(:where([role="feed"] *, :is(div[data-pagelet^="FeedUnit_"], div[data-pagelet^="TimelineFeedUnit_"]), :is(div[data-pagelet^="FeedUnit_"], div[data-pagelet^="TimelineFeedUnit_"]) *)),
         html.fb-native-post-noscan-v33 [role="dialog"] [role="article"],
         html.fb-native-post-noscan-v33 [data-pagelet="MediaViewer_Sidebar"] [role="article"],
         html.fb-native-post-noscan-v33 [data-pagelet="TahoeRightRail"] [role="article"],
@@ -6075,7 +6144,7 @@ const globalRegex = [
 	/Sexi/i, /Monroe/i, /Girlfriend/i, /Girl's/i, /Women's/i, /Woman's/i, /Lady's/i, /Ladies'/i, /Toni Harsunen/i, /Wikman/i, /Vikman/i, /Jaida Parker/i, /Kiana/i, /suositukset/i, 
 	/ehdotukset/i, /Kamitani/i, /Mira Immo/i, /Serrano/i, /Nina Immo/i, /heli kupa/i, /eikk turp/i, /20\. heinäkuu klo/i, /Jessika WWE/i, /Fallon Henley/i, /kendal.*(grey|gray)/i, 
 	/QTCinderella/i, /KaliArmstrong/i, /Kali Armstrong/i, /#Kali/i, /#KaliArmstrong/i, /DeepSeek/i, /Gail Kim/i, /leila.*(grey|gray)/i, /CJ Perry/i, /Elegance Brand/i, /By Elegance/i, 
-	/Jada Stone/i, /Sisältö ei ole käytettävissä tällä hetkellä/i, /sinulle ehdotettu/i, /Fatal Influence/i, 
+	/Jada Stone/i, /Sisältö ei ole käytettävissä tällä hetkellä/i, /sinulle ehdotettu/i, /Fatal Influence/i, /Tayleigh/i, /Robertson/i, /Amy Barnett/i, /Amy Barnett/i, /Elyse Finch/i,
 	
 
      // AI-handling/regexes
@@ -6095,7 +6164,7 @@ FB_HYPHEN_AI_PATTERN_V309, /-AI(?![\p{L}\p{N}])/iu, /(?<![\p{L}\p{N}])AI-suck(?!
 	/\bLadies\b/i, /\bLadys\b/i, /\bMarie\b/i, /\bKairi\b/i, /\bAsuka\b/i, /\bB-Fab\b/i, /\bTiffany\b/i, /\bStratton\b/i, /\bPerez\b/i, /\bPerze\b/i, /\bHavok\b/i, /\bJillian\b/i, /\bTiff\b/i,
 	/\bMickie\b/i, /\bFlair\b/i, /\bMeltzer\b/i, /\bLayla\b/i, /\bBlake\b/i, /\bRipley\b/i, /\bKatie\b/i, /\bLady\b/i,  /\bKeibler\b/i, /\bMaryse\b/i, /\bStacy\b/i, /\bTrish\b/i, /\bSarray\b/i, 
 	/\bXia\b/i, /\bRonda\b/i, /\bNattie\b/i, /\bBayley\b/i, /\bGiulia\b/i, /\bFallon\b/i, /\bMichin\b/i, /\bStratus\b/i, /\bKelly\b/i, /\bKarr\b/i, /\bFallon\b/i, /\bDeonna\b/i, /\bErika\b/i, 
-	/\bLeRae\b/i, /\bTamina\b/i, /\bNaomi\b/i, /\bKanellis/i, /\bSKADI/i,
+	/\bLeRae\b/i, /\bTamina\b/i, /\bNaomi\b/i, /\bKanellis/i, /\bSKADI/i, /\bElyse/i, /\bCamila/i, /\bChelsea/i, /\bChelsey/i,
 ];
 
 // v32: Dynamic wrestler names from wrestling.js/background storage.
@@ -13058,7 +13127,11 @@ const observeDOMChanges = () => {
             if (__fbNativeSkeletonSnapshotsV82.size) queueFBNativeSkeletonReconcileV82();
             // v59: route transitions are first-class. A missed History API call is still recoverable
             // when Facebook swaps the document shell and starts emitting the next mutation batch.
-            if (handleFBSPARouteTransition('mutation')) return;
+            if (handleFBSPARouteTransition('mutation')) {
+                syncFBModalBackgroundLaneV332();
+                return;
+            }
+            syncFBModalBackgroundLaneV332(mutations);
             // v87: make newly inserted right-rail contacts safe before any transient UI early exit.
             processFBContactRailMutationBatchV87(mutations);
             // v325: profile author bans must not depend on general post-scanner eligibility.
@@ -14907,9 +14980,65 @@ const updateFBNativeInteractiveClass = () => {
     }
 };
 
+// v332: mutation-local background screening while an actual native dialog is open.
+// A photo/permalink route is not the background feed's policy context: defer those
+// cards behind the CSS paint gate and let the normal scanner resume on return.
+let __fbModalBackgroundWasActiveV332 = false;
+const syncFBModalBackgroundLaneV332 = (mutations = []) => {
+    try {
+        syncFBModalMediaRouteV332();
+        if (document.hidden || isFBMessengerPath() || isFBStoriesNativeSurface()) return false;
+        const modal = isFBMediaViewerPathV332() || !!document.querySelector(FB_MODAL_OPEN_ROOT_V332);
+        const wasActive = __fbModalBackgroundWasActiveV332;
+        __fbModalBackgroundWasActiveV332 = modal;
+        if (!modal) {
+            if (wasActive) {
+                updateFBCommentOverlayClass();
+                updateFBHomeFeedGateClass();
+                // The normal scheduler can be in its 12-second cooldown. Do a single
+                // viewport-local catch-up on return instead of waiting for that timer.
+                if (!isFBNoPostScanUrl() && !isFBCommentUrl() && !isFBSearchPagePath()) {
+                    const generation = getFBSpaGeneration();
+                    addTimeout(() => {
+                        if (!isFBSpaGenerationCurrent(generation) || document.hidden ||
+                            isFBMediaViewerPathV332() || document.querySelector(FB_MODAL_OPEN_ROOT_V332)) return;
+                        scanFBCanonicalPostsInRootV65(document, 24, false);
+                        queueFBViewportUndecidedRescueV85();
+                    }, 0);
+                }
+            }
+            return false;
+        }
+        if (isFBMediaViewerPathV332() || isFBNoPostScanUrl() || isFBCommentUrl() ||
+            isFBSearchPagePath() || isFBTrustedProfileTimelineSurface()) return true;
+        // Do not scan on standalone post/permalink URLs: home/normal timeline policy
+        // must never be applied to a different route merely because the feed survived.
+        if (isPostLikeContentUrl()) return true;
+        const posts = new Set();
+        for (const mutation of mutations) {
+            if (posts.size >= 24) break;
+            const target = mutation.target?.nodeType === 1 ? mutation.target : mutation.target?.parentElement;
+            if (target?.closest(FB_MODAL_NATIVE_ROOT_V332)) continue;
+            if (target?.closest(FB_MODAL_FEED_UNIT_V332)) collectFBCanonicalPostsV65(target, posts, 24);
+            for (const node of mutation.addedNodes || []) {
+                if (posts.size >= 24) break;
+                if (node?.nodeType !== 1 || node.closest(FB_MODAL_NATIVE_ROOT_V332)) continue;
+                if (node.matches(FB_MODAL_FEED_UNIT_V332) || node.closest(FB_MODAL_FEED_UNIT_V332) ||
+                    node.querySelector(FB_MODAL_FEED_UNIT_V332)) collectFBCanonicalPostsV65(node, posts, 24);
+            }
+        }
+        posts.forEach(post => {
+            if (post.matches?.(FB_MODAL_BACKGROUND_UNIT_V332) && isFBPostScannerSafeCandidateV65(post))
+                screenFBCanonicalPostNowV65(post, false);
+        });
+        return true;
+    } catch (e) { return false; }
+};
+
 const runFBNativeInteractiveLightLane = (force = false) => {
     try {
         if (runFBStoriesNativeMaintenance()) return true;
+        syncFBModalBackgroundLaneV332();
         if (!updateFBNativeInteractiveClass()) return false;
 
         const now = fbNow();
