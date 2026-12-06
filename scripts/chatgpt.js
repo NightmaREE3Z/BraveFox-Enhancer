@@ -2853,6 +2853,20 @@
         pointer-events: none !important;
       }
 
+      /* Inline long-conversation Pro upsell: collapse the dedicated status and
+       * its otherwise empty margin wrapper. Match the exact notice structure
+       * and native upgrade icon, not translated text or generated class names.
+       * Keep ordinary status messages and model-retirement notices untouched. */
+      html.${CHATGPT_PROMOTIONAL_BANNER_ROOT_CLASS}
+      div.mt-6:has(> div[role="status"][aria-live="polite"].flex.flex-col.items-center.gap-3.text-center:only-child > div.flex.flex-wrap.items-center.justify-center.gap-2 > button > svg > use[href$="#codex-icon-sparkle-fill-light-16"]):has(> div[role="status"] > div.text-sm.text-pretty.text-secondary),
+      html.${CHATGPT_PROMOTIONAL_BANNER_ROOT_CLASS}
+      div.mt-6 > div[role="status"][aria-live="polite"].flex.flex-col.items-center.gap-3.text-center:has(> div.text-sm.text-pretty.text-secondary):has(> div.flex.flex-wrap.items-center.justify-center.gap-2 > button > svg > use[href$="#codex-icon-sparkle-fill-light-16"]) {
+        display: none !important;
+        visibility: hidden !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
+      }
+
       /* New retirement status component: hold only this notice until classified.
        * A permanent hide collapses the notice's own status wrapper, not the page. */
       :is(${MODEL_RETIREMENT_NATIVE_SELECTOR}):not([${MODEL_RETIREMENT_READY_ATTR}="true"]) {
