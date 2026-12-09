@@ -3003,18 +3003,19 @@
 
       /* Google-only ChatGPT sign-in lane. These are paint-time selectors, so the
        * disallowed auth paths never get a one-frame cameo while React mounts them.
-       * Google itself is intentionally untouched. */
+       * Google itself is intentionally untouched. Account settings reuse the email
+       * field identifiers, so exclude that route from all email-dependent rules. */
       [data-testid="signup-button"],
-      input#email,
-      input[name="email"][type="email"],
-      label:has(> input#email),
-      div:has(> input#email),
-      div:has(> label > input#email),
+      html:not(.${ACCOUNT_SETTINGS_CLASS}) input#email,
+      html:not(.${ACCOUNT_SETTINGS_CLASS}) input[name="email"][type="email"],
+      html:not(.${ACCOUNT_SETTINGS_CLASS}) label:has(> input#email),
+      html:not(.${ACCOUNT_SETTINGS_CLASS}) div:has(> input#email),
+      html:not(.${ACCOUNT_SETTINGS_CLASS}) div:has(> label > input#email),
       button:has(use[href$="#f5a288"]),
       button:has(use[href$="#d6f274"]),
-      body:has(input#email) button[type="submit"][class*="btn-primary"][class*="h-13"][class*="w-full"],
-      body:has(input#email) div[class*="grid-cols-[1fr_max-content_1fr]"][class~="my-2"]:has(> div.h-px),
-      body:has(input#email) div.flex.flex-col.gap-3:has(button use[href$="#8e7aa4"]) > button:not(:has(use[href$="#8e7aa4"])) {
+      html:not(.${ACCOUNT_SETTINGS_CLASS}) body:has(input#email) button[type="submit"][class*="btn-primary"][class*="h-13"][class*="w-full"],
+      html:not(.${ACCOUNT_SETTINGS_CLASS}) body:has(input#email) div[class*="grid-cols-[1fr_max-content_1fr]"][class~="my-2"]:has(> div.h-px),
+      html:not(.${ACCOUNT_SETTINGS_CLASS}) body:has(input#email) div.flex.flex-col.gap-3:has(button use[href$="#8e7aa4"]) > button:not(:has(use[href$="#8e7aa4"])) {
         display: none !important;
         visibility: hidden !important;
         opacity: 0 !important;
@@ -11129,6 +11130,10 @@
     // Current Apple + phone provider sprites. The broader provider-group rule below
     // additionally keeps only Google if ChatGPT adds/reorders other provider buttons.
     forEachMatch(scope, 'button:has(use[href$="#f5a288"]), button:has(use[href$="#d6f274"])', hideElement);
+
+    // Account email changes are not a sign-in flow. Use the actual URL as well
+    // as the paint-time class to avoid hiding the field during SPA navigation.
+    if (isAccountSettingsRoute() || document.documentElement.classList.contains(ACCOUNT_SETTINGS_CLASS)) return;
 
     const email = document.querySelector('input#email, input[name="email"][type="email"]');
     if (!email) return;
