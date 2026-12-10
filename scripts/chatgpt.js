@@ -3069,6 +3069,7 @@
       button[data-sidebar-destination="builtin:orbit"],
       button[data-sidebar-destination="builtin:customize"],
       button[data-sidebar-destination="builtin:skills"],
+      button[data-initial-home-action="explore"],
       button.sidebar-item[aria-haspopup="menu"]:has(svg path[d^="M4.1665 8.50146"]),
       nav:has(button[data-sidebar-destination="builtin:customize"])
         button[aria-haspopup="dialog"][data-slot="popover-trigger"]:has(svg path[d^="M4.16638 8.50146"]),
@@ -3157,7 +3158,6 @@
       [role="tab"][value="codex"],
       [role="tab"][data-value="codex"],
       [role="menuitem"]:has(a[href^="/codex"], button[data-sidebar-destination*="codex" i]),
-      [role="menu"][data-radix-menu-content]:has([role="menuitem"] .text-codex-description),
       html.${PERSONALIZATION_CLASS} div[class~="@container/settings-row"]:has(button[aria-label*="Codex" i]),
       html.${PERSONALIZATION_CLASS} [role="dialog"] button[aria-label*="Codex" i],
       html.${PERSONALIZATION_CLASS} div.flex.justify-between.gap-2:has(> button[aria-label*="Codex" i]),
@@ -9896,6 +9896,8 @@
 
   function isNewSidebarExploreDotsButton(button) {
     if (!(button instanceof HTMLButtonElement)) return false;
+
+    if (button.getAttribute('data-initial-home-action') === 'explore') return true;
 
     const popupType = button.getAttribute('aria-haspopup');
     const legacyPopover = popupType === 'dialog' && button.getAttribute('data-slot') === 'popover-trigger';
