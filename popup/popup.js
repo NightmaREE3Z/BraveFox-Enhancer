@@ -96,3 +96,12 @@ if (updateButton) {
     }
   });
 }
+
+// Independent YouTube list manager; opens a responsive extension page on PC and Android.
+(function () {
+    const api = globalThis.browser ?? globalThis.chrome;
+    document.getElementById('openYouTubeChannels')?.addEventListener('click', async () => {
+        await api.tabs.create({ url: api.runtime.getURL('html/YTChannelManager.html') });
+        window.close();
+    });
+})();

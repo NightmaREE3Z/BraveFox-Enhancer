@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "BraveFox Enhancer",
-  "version": "30.2.0",
+  "version": "30.2.2",
   "description": "Makes everyday browsing more peaceful by filtering out content.",
   "background": {
     "service_worker": "background.js",
@@ -11,6 +11,8 @@
     "declarativeNetRequest",
     "declarativeNetRequestWithHostAccess",
     "storage",
+    "identity",
+    "identity.email",
     "history",
     "webNavigation",
     "tabs",
@@ -19,6 +21,10 @@
     "alarms",
     "webRequest"
   ],
+  "oauth2": {
+    "client_id": "917254974311-8lrggora35d6b56ghvleg5evhkq4dpal.apps.googleusercontent.com",
+    "scopes": ["https://www.googleapis.com/auth/drive.appdata"]
+  },
   "host_permissions": [
     "*://*/*"
   ],

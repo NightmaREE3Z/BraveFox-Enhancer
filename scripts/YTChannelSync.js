@@ -1,3 +1,4 @@
+import { driveInfo, chromeProfile, openDrive } from './YTChannelRecovery.js';
 // Independent YouTube channel lists; no changes to Focus Master's datasets.
 const api = globalThis.browser ?? globalThis.chrome;
 const KEY = 'enhancer.youtube.channels.v1';
@@ -45,7 +46,8 @@ function normalizeEntries(entries) {
     return result;
 }
 function empty() { return { entries: [], pending: [], lastSync: 0, lastError: '', imported: false }; }
-function defaults() { return { profile: 'haukkis', enabled: false, useExistingToken: false, legacyImported: false, profiles: { haukkis: empty(), tapsa: empty() } }; }
+function driveDefaults() { return { mode: 'auto', account: '', profile: '', pending: false, last: 0, error: '' }; }
+function defaults() { return { profile: 'haukkis', enabled: false, useExistingToken: false, legacyImported: false, configured: false, drive: driveDefaults(), profiles: { haukkis: empty(), tapsa: empty() } }; }
 async function read() {
     const raw = (await api.storage.local.get(KEY))[KEY];
     if (!raw) {
@@ -69,6 +71,8 @@ async function read() {
     state.enabled = raw.enabled === true;
     state.legacyImported = raw.legacyImported === true || Object.values(raw.profiles || {}).some(p => p.imported === true);
     state.useExistingToken = raw.useExistingToken === true;
+    state.drive = { ...driveDefaults(), ...raw.drive };
+    state.configured = raw.configured === true || raw.enabled === true || raw.useExistingToken === true;
     for (const p of Object.keys(PROFILES)) state.profiles[p] = { ...empty(), ...raw.profiles?.[p] };
     return state;
 }
@@ -77,12 +81,108 @@ let queue = Promise.resolve();
 function locked(fn) { const result = queue.then(fn, fn); queue = result.catch(() => {}); return result; }
 async function tokenFor(state) {
     const data = await api.storage.local.get([TOKEN, 'bfb:github-token-vault-v1', 'bfb:github-sync-config']);
+    if (state.drive.account && state.drive.profile !== state.profile) return '';
     if (state.useExistingToken) {
         const vault = data['bfb:github-token-vault-v1'];
         const config = data['bfb:github-sync-config'];
+        if (state.drive.account && config?.activeProfile !== state.profile) return '';
         return String(vault && Object.hasOwn(vault, 'token') ? vault.token : config?.token || '').trim();
     }
     return String(data[TOKEN] || '').trim();
+}
+function recoveryStatus(state) {
+    return { ...driveInfo(), mode: state.drive.mode, bound: Boolean(state.drive.account), profile: state.drive.profile, pending: state.drive.pending, last: state.drive.last, error: state.drive.error };
+}
+async function managerState(state) {
+    return { ...publicState(state), hasToken: Boolean(await tokenFor(state)), recovery: recoveryStatus(state) };
+}
+async function requireDataConsent() {
+    if (!api.runtime.getManifest().browser_specific_settings?.gecko) return;
+    const permissions = await api.permissions.getAll();
+    if (!['authenticationInfo', 'browsingActivity'].every(item => (permissions.data_collection || []).includes(item))) throw new Error('Firefox data-sharing permission not granted.');
+}
+let recoveryFlight = null;
+let lastRecoveryAttempt = 0;
+function recovery(action, interactive = false) {
+    if (recoveryFlight) return interactive ? Promise.reject(new Error('Recovery is already running. Try again shortly.')) : recoveryFlight;
+    recoveryFlight = (async () => {
+        const before = await locked(read);
+        const info = driveInfo();
+        if (!interactive && (!info.configured || !info.supported || before.drive.mode === 'off')) return;
+        const localToken = await tokenFor(before);
+        const isAuto = action === 'auto';
+        if (isAuto) {
+            const primary = before.drive.account && !info.firefox ? await chromeProfile() : null;
+            if (primary?.profile && primary.account !== before.drive.account && !before.drive.pending) action = 'restore';
+            else if (before.drive.pending && before.drive.account && localToken) action = 'backup';
+            else if (!localToken && !before.useExistingToken && (!before.configured || before.enabled)) action = 'restore';
+            else return;
+        }
+        await requireDataConsent();
+        const drive = await openDrive(interactive);
+        if (action === 'backup' || action === 'delete') {
+            if (before.profile !== drive.profile) throw new Error('Selected blocklist profile does not match the authorized Google account.');
+            if (before.drive.account && before.drive.account !== drive.account) throw new Error('This installation is bound to another Google account. Restore from the intended account or disconnect first.');
+        }
+        if (action === 'backup') {
+            if (before.useExistingToken) {
+                const config = (await api.storage.local.get('bfb:github-sync-config'))['bfb:github-sync-config'];
+                if (config?.activeProfile !== drive.profile) throw new Error('Focus Master profile does not match the authorized Google account.');
+            }
+            if (!localToken) throw new Error('Save a GitHub PAT before backing it up.');
+            // Validate repository access before persisting a credential.
+            const check = await request(BASE + 'blocker/lists?ref=' + BRANCH, localToken);
+            if (!check.ok) throw new Error('GitHub token validation failed (HTTP ' + check.status + ').');
+            await drive.backup(localToken);
+        } else if (action === 'restore') {
+            const restored = await drive.restore();
+            if (!restored) throw new Error('No PAT backup exists for this Google account.');
+            const check = await request(BASE + 'blocker/lists?ref=' + BRANCH, restored);
+            if (!check.ok) throw new Error('Recovered GitHub token is invalid or lacks repository access (HTTP ' + check.status + ').');
+            // If an explicit restore switches account/profile, do not move pending entries.
+            await locked(async () => {
+                const latest = await read();
+                if (latest.drive.mode === 'off' && isAuto) return;
+                if (latest.profile !== before.profile || latest.drive.account !== before.drive.account || latest.enabled !== before.enabled || latest.useExistingToken !== before.useExistingToken || await tokenFor(latest) !== localToken) throw new Error('Settings changed during recovery. Retry with the current settings.');
+                await api.storage.local.set({ [TOKEN]: restored });
+                latest.profile = drive.profile;
+                latest.useExistingToken = false;
+                latest.enabled = !isAuto || !latest.configured || latest.enabled;
+                latest.configured = true;
+                latest.drive = { ...driveDefaults(), mode: 'on', account: drive.account, profile: drive.profile, last: Date.now() };
+                await save(latest);
+                schedulePush();
+            });
+            return;
+        } else if (action === 'delete') {
+            await drive.remove();
+        } else throw new Error('Unknown recovery operation.');
+        await locked(async () => {
+            const latest = await read();
+            if (latest.profile !== before.profile || latest.drive.account !== before.drive.account || latest.drive.mode !== before.drive.mode) throw new Error('Settings changed during recovery.');
+            if (action === 'backup') {
+                const unchanged = await tokenFor(latest) === localToken;
+                if (latest.useExistingToken && unchanged) {
+                    await api.storage.local.set({ [TOKEN]: localToken });
+                    latest.useExistingToken = false;
+                }
+                latest.drive = { ...driveDefaults(), mode: 'on', account: drive.account, profile: drive.profile, last: Date.now(), pending: !unchanged };
+            } else latest.drive = { ...driveDefaults(), mode: 'off' };
+            await save(latest);
+        });
+    })().catch(async error => {
+        // Never expose OAuth redirect URLs, response bodies, or credentials in logs/UI.
+        const message = String(error?.message || 'Recovery failed.');
+        const safe = /^(Google (Drive request failed|OAuth is unavailable|OAuth client ID is not configured|authorization required|authorization was not completed|OAuth redirect did not match|Drive account differs)|This (Google account is not approved|installation is bound)|Selected blocklist profile|Focus Master profile|Save a GitHub PAT|No PAT backup|GitHub token validation failed|Recovered GitHub token|PAT recovery file|Multiple PAT recovery files|Settings changed|Firefox (data-sharing|authentication data))/.test(message) ? message : 'Google authorization or recovery failed. Check OAuth configuration, account and connection.';
+        await locked(async () => { const latest = await read(); latest.drive.error = safe; await save(latest); });
+        if (interactive) throw new Error(safe);
+    }).finally(() => { recoveryFlight = null; });
+    return recoveryFlight;
+}
+async function autoRecovery() {
+    if (recoveryFlight || Date.now() - lastRecoveryAttempt < 60000) return;
+    lastRecoveryAttempt = Date.now();
+    await recovery('auto');
 }
 function publicState(state) {
     const p = state.profiles[state.profile];
@@ -128,16 +228,18 @@ function sync(force = false) {
     if (!force && Date.now() - lastAttempt < 60000) return Promise.resolve();
     lastAttempt = Date.now();
     inFlight = (async () => {
+        await autoRecovery();
         const state = await locked(read);
         if (!state.enabled) return;
         const profile = state.profile;
         const pending = state.profiles[profile].pending.slice();
         try {
-            const token = await tokenFor(state);
-            if (api.runtime.getManifest().browser_specific_settings?.gecko) {
-                const permissions = await api.permissions.getAll();
-                if (!['authenticationInfo', 'browsingActivity'].every(item => (permissions.data_collection || []).includes(item))) throw new Error('Firefox data-sharing permission not granted.');
+            if (state.drive.account && !driveInfo().firefox) {
+                const primary = await chromeProfile();
+                if (!primary || primary.account !== state.drive.account) throw new Error('Google account changed or signed out. Restore the matching PAT or disconnect recovery.');
             }
+            const token = await tokenFor(state);
+            await requireDataConsent();
             if (!token) throw new Error('GitHub token not configured. Local changes are retained.');
             let merged;
             for (let attempt = 0; attempt < 4; attempt++) {
@@ -184,7 +286,12 @@ async function handle(message, sender) {
     if (!kind) throw new Error('Unauthorized channel-list request.');
     const action = message.action;
     if (kind === 'youtube' && !['get', 'add', 'refresh'].includes(action)) throw new Error('Unauthorized operation.');
-    if (action === 'sync') { if (inFlight) await inFlight; await sync(true); return locked(async () => { const state = await read(); return { ...publicState(state), hasToken: Boolean(await tokenFor(state)) }; }); }
+    if (['driveBackup', 'driveRestore', 'driveDelete'].includes(action)) {
+        if (kind !== 'manager') throw new Error('Unauthorized recovery operation.');
+        await recovery({driveBackup: 'backup', driveRestore: 'restore', driveDelete: 'delete'}[action], true);
+        return locked(async () => managerState(await read()));
+    }
+    if (action === 'sync') { if (inFlight) await inFlight; await sync(true); return locked(async () => { const state = await read(); return managerState(state); }); }
     if (action === 'refresh') { void sync(); return locked(async () => publicState(await read())); }
     const result = await locked(async () => {
         const state = await read();
@@ -202,16 +309,25 @@ async function handle(message, sender) {
             op(p, action, entry); await save(state); if (state.enabled) schedulePush();
         } else if (action === 'configure') {
             if (!PROFILE(message.profile)) throw new Error('Invalid profile.');
+            if (state.drive.account && (message.useExistingToken === true) !== state.useExistingToken && message.clearToken !== true) throw new Error('Forget the local token before switching credential sources.');
+            if (state.drive.account && message.profile !== state.drive.profile) throw new Error('Restore from the matching Google account or forget the local token before switching profiles.');
+            state.configured = true;
             state.profile = message.profile; state.enabled = message.enabled === true; state.useExistingToken = message.useExistingToken === true;
-            if (typeof message.token === 'string' && message.token.trim()) await api.storage.local.set({ [TOKEN]: message.token.trim() });
-            if (message.clearToken === true) await api.storage.local.remove(TOKEN);
+            if (typeof message.token === 'string' && message.token.trim()) {
+                await api.storage.local.set({ [TOKEN]: message.token.trim() });
+                if (state.drive.mode === 'on' && state.drive.account) state.drive.pending = true;
+            }
+            if (message.clearToken === true) {
+                await api.storage.local.remove(TOKEN);
+                state.drive = { ...driveDefaults(), mode: 'off' };
+            }
             await save(state);
         } else throw new Error('Unknown channel-list operation.');
         const result = publicState(state);
-        if (kind === 'manager') result.hasToken = Boolean(await tokenFor(state));
+        if (kind === 'manager') return managerState(state);
         return result;
     });
-    if (action === 'get' && kind === 'youtube') void sync();
+    if (action === 'get') void sync();
     if (action === 'configure' && result.enabled) schedulePush();
     return result;
 }
@@ -226,5 +342,6 @@ api.alarms.onAlarm.addListener(alarm => { if (alarm.name === ALARM || alarm.name
 function start() { api.alarms.create(ALARM, { periodInMinutes: 15 }); void sync(); }
 api.runtime.onInstalled.addListener(start);
 api.runtime.onStartup.addListener(start);
+if (!driveInfo().firefox && api.identity?.onSignInChanged) api.identity.onSignInChanged.addListener(() => { lastRecoveryAttempt = 0; void sync(true); });
 // Firefox event pages and Chromium service workers may be restarted independently.
 void api.alarms.get(ALARM).then(alarm => { if (!alarm) api.alarms.create(ALARM, { periodInMinutes: 15 }); }).catch(() => {});

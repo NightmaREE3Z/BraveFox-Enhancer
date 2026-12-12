@@ -19,7 +19,7 @@
     <section aria-labelledby="syncHeading">
       <div class="sectionhead"><h2 id="syncHeading">GitHub synchronization</h2><span id="syncState" class="pill">Loading</span></div>
       <p class="muted" id="target"></p>
-      <p class="notice">Use the same profile on every device. This is profile-based, not automatic Gmail detection. If the repository is public, channel names and IDs (including Git history) are public. Enable sync only if that is acceptable.</p>
+      <p class="notice">Use the same profile on every device. Google recovery selects the matching approved profile; manual setup remains available. If the repository is public, channel names and IDs (including Git history) are public. Enable sync only if that is acceptable.</p>
       <form id="settings" autocomplete="off">
         <label for="profile">List profile</label>
         <select id="profile"><option value="haukkis">Haukkis</option><option value="tapsa">Tapsa</option></select>
@@ -29,6 +29,13 @@
         <div class="buttons"><button type="submit" id="save">Save settings</button><button type="button" class="secondary" id="sync">Sync now</button><button type="button" class="secondary" id="clearToken">Forget saved token</button></div>
       </form>
       <p id="status" role="status" aria-live="polite"></p>
+      <div id="drivePanel">
+        <h2>Google Drive PAT recovery</h2>
+        <p class="muted">Back up the saved token to the authorized Google account's private application data. This is not end-to-end encrypted. Only enable it for a repository-scoped token. Your channel lists still sync through GitHub.</p>
+        <p id="driveStatus" class="muted" role="status"></p>
+        <p id="driveRedirect" class="muted" hidden></p>
+        <div class="buttons"><button type="button" class="secondary" id="driveBackup">Authorize and back up PAT</button><button type="button" class="secondary" id="driveRestore">Authorize and restore PAT</button><button type="button" class="secondary" id="driveDelete">Delete Drive backup</button></div>
+      </div>
     </section>
     <footer>Local filtering works offline. Other devices receive changes after their next successful sync.</footer>
   </main>

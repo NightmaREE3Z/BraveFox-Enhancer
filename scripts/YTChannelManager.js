@@ -42,10 +42,15 @@
         $('syncState').textContent = state.enabled ? (state.lastError ? 'Sync error' : state.pending ? `${state.pending} pending` : state.lastSync ? 'Synced' : 'Awaiting sync') : 'Local only';
         $('target').textContent = 'Focus-Master / BraveFox / blocker/lists/' + (state.profile === 'tapsa' ? 'blockedYouTubeChannelsDad.json' : 'blockedYouTubeChannels.json');
         $('status').textContent = state.lastError || (state.lastSync ? 'Last successful sync: ' + new Date(state.lastSync).toLocaleString() : 'No successful sync yet.');
-        $('save').disabled = busy; $('sync').disabled = busy || !state.enabled || dirty; $('clearToken').disabled = busy || $('existing').checked;
+        const recovery = state.recovery || {};
+        $('driveStatus').textContent = recovery.error || (!recovery.configured ? 'Google OAuth client ID has not been configured. See the README.' : !recovery.supported ? 'Google OAuth is not supported on this browser. Use manual setup or an existing Focus Master token.' : recovery.pending ? 'Updated PAT backup pending.' : recovery.bound ? 'Recovery active for ' + (recovery.profile === 'tapsa' ? 'Tapsa' : 'Haukkis') + (recovery.last ? ' · ' + new Date(recovery.last).toLocaleString() : '') : 'No Google recovery configured on this installation.');
+        $('driveRedirect').hidden = !recovery.redirect;
+        $('driveRedirect').textContent = recovery.redirect ? 'Firefox OAuth redirect URI: ' + recovery.redirect : '';
+        for (const id of ['driveBackup', 'driveRestore', 'driveDelete']) $(id).disabled = busy || dirty || !recovery.configured || !recovery.supported || (id === 'driveBackup' && !state.hasToken);
+        $('save').disabled = busy; $('sync').disabled = busy || !state.enabled || dirty; $('clearToken').disabled = busy;
     }
-    async function consent() {
-        if (!firefox || !$('enabled').checked) return true;
+    async function consent(force = false) {
+        if (!firefox || (!force && !$('enabled').checked)) return true;
         const requested = { data_collection: ['authenticationInfo', 'browsingActivity'] };
         try {
             return await api.permissions.request(requested);
@@ -56,9 +61,9 @@
         busy = true; draw();
         try { await fn(); draw(); if (success && !state?.lastError) $('status').textContent = success; }
         catch (e) { $('status').textContent = e.message; }
-        finally { busy = false; $('save').disabled = false; $('sync').disabled = !state?.enabled || dirty; $('clearToken').disabled = $('existing').checked; drawList(); }
+        finally { const status = $('status').textContent; busy = false; draw(); $('status').textContent = status; }
     }
-    $('settings').addEventListener('input', () => { dirty = true; $('tokenWrap').hidden = $('existing').checked && firefox; $('sync').disabled = true; $('clearToken').disabled = $('existing').checked; });
+    $('settings').addEventListener('input', () => { dirty = true; $('tokenWrap').hidden = $('existing').checked && firefox; $('sync').disabled = true; $('clearToken').disabled = false; for (const id of ['driveBackup', 'driveRestore', 'driveDelete']) $(id).disabled = true; });
     $('search').addEventListener('input', drawList);
     $('settings').addEventListener('submit', event => {
         event.preventDefault();
@@ -77,6 +82,21 @@
         state = await send('configure', { profile: state.profile, enabled: false, useExistingToken: false, clearToken: true });
         $('token').value = ''; dirty = false;
     }, 'Saved channel-sync token removed. Local list retained.'));
+    for (const [id, action, message] of [
+        ['driveBackup', 'driveBackup', 'Save the current PAT in the authorized Google account’s private Drive app data? This replaces any previous channel-sync PAT backup in that account.'],
+        ['driveRestore', 'driveRestore', 'Restore the PAT and matching profile from the authorized Google account? This replaces the local channel-sync token, but retains both local lists.'],
+        ['driveDelete', 'driveDelete', 'Delete the PAT backup from the authorized Google account? The local token remains available.']
+    ]) {
+        $(id).addEventListener('click', () => {
+            if (dirty || !confirm(message)) return;
+            const permission = consent(true);
+            void perform(async () => {
+                if (!await permission) throw new Error('Firefox data-sharing permission was not granted.');
+                state = await send(action);
+                if (action === 'driveRestore') state = await send('sync');
+            }, action === 'driveBackup' ? 'Google Drive backup saved.' : action === 'driveRestore' ? 'PAT recovered from Google Drive.' : 'Google Drive backup deleted.');
+        });
+    }
     api.storage.onChanged.addListener((changes, area) => {
         if (area === 'local' && changes['enhancer.youtube.channels.v1'] && !busy) send('get').then(result => { state = result; draw(); }).catch(() => {});
     });
