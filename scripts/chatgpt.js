@@ -220,8 +220,6 @@
   ].join(', ');
   const CODEX_UI_HIDDEN_ATTR = 'data-bravefox-codex-hidden';
   // Keep the native Chat control available on desktop and legacy Android layouts.
-  // Set to false to hide Work again while keeping the native Chat control and Alt+1.
-  const HOME_MODE_SHOW_WORK = false;
   const HOME_MODE_CHAT_GROUP_ATTR = 'data-bravefox-home-chat-group';
   const HOME_MODE_CHAT_BUTTON_ATTR = 'data-bravefox-home-chat-button';
   const HOME_MODE_WORK_HIDDEN_ATTR = 'data-bravefox-home-work-hidden';
@@ -492,6 +490,11 @@
       {
         nativeText: 'Mitä on mielessäsi tänään?',
         replacementText: 'Mikä harmaannuttaa hiuksiasi tänään?' 
+      },
+      {
+        // Work-mode welcome headline. Set a string to customize it.
+        nativeText: 'Mitä haluat työstää?',
+        replacementText: 'Miten haluat saldosi käytetyksi?'
       }
     ]
   };
@@ -1045,6 +1048,9 @@
 
   const IS_ANDROID = /Android/i.test(navigator.userAgent);
   const IS_FIREFOX_ANDROID = IS_ANDROID && /Firefox\//i.test(navigator.userAgent);
+  // Firefox Android is Chat-only; desktop browsers retain both native modes.
+  const HOME_MODE_SHOW_WORK = !IS_FIREFOX_ANDROID;
+  const PERSONALIZATION_SHOW_CODEX_INSTRUCTIONS = !IS_FIREFOX_ANDROID;
   // Always-on route polling is only a location.href string comparison. It is cheap, and
   // provides a deterministic fallback when ChatGPT's SPA navigation skips browser events.
   const ROUTE_POLL_MS = IS_ANDROID ? 900 : 500;
@@ -2369,6 +2375,20 @@
     const style = document.createElement('style');
     style.id = STYLE_ID;
     style.textContent = `
+      /* Work-mode chrome: collapse the desktop app button and the connect-plugins
+       * submenu before paint. Collapse its group/separator only if it is alone. */
+      button.h-token-button-composer-sm:has(> svg use[href*="#codex-icon-desktop-"]),
+      div[role="menuitem"][aria-haspopup="menu"]:has(> [data-menu-row-content="true"] > [data-leading-icon-slot="menu"] svg use[href*="#codex-icon-plugin-"]),
+      div.flex.flex-col:has(> div[role="menuitem"][aria-haspopup="menu"]:only-child > [data-menu-row-content="true"] > [data-leading-icon-slot="menu"] svg use[href*="#codex-icon-plugin-"]),
+      div[class*="--app-menu-separator-inset"][class*="--app-menu-separator-gutter"]:has(> div.h-px.w-full.bg-border):has(+ div.flex.flex-col > div[role="menuitem"][aria-haspopup="menu"]:only-child > [data-menu-row-content="true"] > [data-leading-icon-slot="menu"] svg use[href*="#codex-icon-plugin-"]) {
+        display: none !important;
+        visibility: hidden !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
+        animation: none !important;
+        transition: none !important;
+      }
+
       ${CHATGPT_ASH_PALETTE.enabled ? `
       /* Ash recoloring is enabled only while ChatGPT itself is in Dark mode.
        * Native nested widget themes, accent semantics and syntax colors remain native. */
@@ -3158,14 +3178,9 @@
       :is(nav, aside, header, [role="menu"]) :is(a, button)[data-sidebar-destination*="codex" i],
       :is(nav, aside, header, [role="menu"]) :is(a, button)[aria-label="Codex"],
       :is(nav, aside, header, [role="menu"]) :is(a, button)[data-testid*="codex" i],
-      [role="tab"][value="codex"],
-      [role="tab"][data-value="codex"],
+      [role="tab"][value="codex"]${PERSONALIZATION_SHOW_CODEX_INSTRUCTIONS ? ':not(html.' + PERSONALIZATION_CLASS + ' *, [role="dialog"] *, [aria-modal="true"] *, [data-testid*="settings" i] *)' : ''},
+      [role="tab"][data-value="codex"]${PERSONALIZATION_SHOW_CODEX_INSTRUCTIONS ? ':not(html.' + PERSONALIZATION_CLASS + ' *, [role="dialog"] *, [aria-modal="true"] *, [data-testid*="settings" i] *)' : ''},
       [role="menuitem"]:has(a[href^="/codex"], button[data-sidebar-destination*="codex" i]),
-      html.${PERSONALIZATION_CLASS} div[class~="@container/settings-row"]:has(button[aria-label*="Codex" i]),
-      html.${PERSONALIZATION_CLASS} [role="dialog"] button[aria-label*="Codex" i],
-      html.${PERSONALIZATION_CLASS} div.flex.justify-between.gap-2:has(> button[aria-label*="Codex" i]),
-      #personalization-codex-instructions,
-      [data-settings-search-entry="personalization-codex-instructions"],
       [${CODEX_UI_HIDDEN_ATTR}="true"] {
         display: none !important;
         visibility: hidden !important;
@@ -3194,11 +3209,16 @@
        * but disabled. The DOM marker covers old unlabelled switches as well. */
       /* New settings modal does not change the URL, so these exact stable IDs
        * are also enforced without requiring the old Personalization route. */
+      ${!PERSONALIZATION_SHOW_CODEX_INSTRUCTIONS ? `
+      html.${PERSONALIZATION_CLASS} div[class~="@container/settings-row"]:has(button[aria-label*="Codex" i]),
+      html.${PERSONALIZATION_CLASS} [role="dialog"] button[aria-label*="Codex" i],
+      html.${PERSONALIZATION_CLASS} div.flex.justify-between.gap-2:has(> button[aria-label*="Codex" i]),
       ${PERSONALIZATION_CODEX_ROW_SELECTOR} {
         display: none !important;
         visibility: hidden !important;
         pointer-events: none !important;
       }
+      ` : ''}
       :is(${PERSONALIZATION_VOICE_ROW_SELECTOR}) button[role="switch"],
       :is(${PERSONALIZATION_VOICE_ROW_SELECTOR}) button[role="switch"] * {
         pointer-events: none !important;
@@ -7638,8 +7658,14 @@
   }
 
   function isChatGptInstructionsEditButton(button) {
-    if (!(button instanceof HTMLButtonElement) || !button.closest(CHATGPT_INSTRUCTIONS_ROW_SELECTOR)) return false;
+    if (!(button instanceof HTMLButtonElement)) return false;
+    const codexRow = PERSONALIZATION_SHOW_CODEX_INSTRUCTIONS && button.closest(PERSONALIZATION_CODEX_ROW_SELECTOR);
+    if (!codexRow && !button.closest(CHATGPT_INSTRUCTIONS_ROW_SELECTOR)) return false;
     const label = normalizeText(button.getAttribute('aria-label'));
+    if (codexRow) {
+      return /^(?:edit|muokkaa)(?:\s|$)/.test(label) ||
+        ['edit', 'muokkaa'].includes(normalizeText(button.textContent));
+    }
     return label === 'muokkaa chatgpt:n mukautettuja ohjeita' ||
       label === 'edit chatgpt custom instructions' ||
       ['edit', 'muokkaa'].includes(normalizeText(button.textContent));
@@ -7658,8 +7684,9 @@
     // A route-less settings popup can appear over any normal conversation.
     // The temporary protected hash lets the password page return to that
     // conversation without granting access to any unprotected URL.
+    const instructionsTab = button.closest(PERSONALIZATION_CODEX_ROW_SELECTOR) ? 'codex' : PERSONALIZATION_CHATGPT_INSTRUCTIONS;
     const returnUrl = isPersonalizationRoute()
-      ? new URL(`${PERSONALIZATION_PATH}?instructions=${PERSONALIZATION_CHATGPT_INSTRUCTIONS}`, location.origin).href
+      ? new URL(`${PERSONALIZATION_PATH}?instructions=${instructionsTab}`, location.origin).href
       : makeInstructionsAuthBridgeUrl(location.href);
     if (!returnUrl) return;
     void beginNativePasswordFlow({
@@ -7853,6 +7880,8 @@
             }
             if (IS_ANDROID && parent instanceof Element) suppressAndroidAppUpsell(parent);
             if (parent instanceof Element) reconcileHomeChatModeSwitch(parent);
+            if (parent instanceof Element && parent.closest('[data-feature="game-source"]') &&
+                mayContainCustomizableHomeHeadline(parent)) replaceCustomizableHomeHeadline(parent);
             if (parent instanceof Element && normalizeText(parent.textContent) === 'codex') {
               const codexItem = parent.closest('[role="menuitem"], [role="tab"], a, button');
               if (codexItem) enforceCodexAndVoicePolicy(codexItem);
@@ -11017,10 +11046,12 @@
 
   function enforceCodexAndVoicePolicy(scope = document) {
     // Search-entry IDs remain stable in the route-less 2026 settings modal.
-    forEachMatch(scope, PERSONALIZATION_CODEX_ROW_SELECTOR, row => {
-      row.setAttribute(CODEX_UI_HIDDEN_ATTR, 'true');
-      hardHideEscapeHatch(row);
-    });
+    if (!PERSONALIZATION_SHOW_CODEX_INSTRUCTIONS) {
+      forEachMatch(scope, PERSONALIZATION_CODEX_ROW_SELECTOR, row => {
+        row.setAttribute(CODEX_UI_HIDDEN_ATTR, 'true');
+        hardHideEscapeHatch(row);
+      });
+    }
 
     forEachMatch(scope, CODEX_MODE_BUTTON_SELECTOR, button => {
       if (!(button instanceof HTMLButtonElement)) return;
@@ -11041,6 +11072,8 @@
     // Preserve the ChatGPT option (and conversation text). Only the exact
     // Codex menuitem/tab and Codex custom-instructions settings row are removed.
     forEachMatch(scope, '[role="menuitem"], [role="tab"]', item => {
+      if (PERSONALIZATION_SHOW_CODEX_INSTRUCTIONS && isPersonalizationSettingsUiActive() &&
+          (isPersonalizationRoute() || item.closest('[role="dialog"], [aria-modal="true"], [data-testid*="settings" i]'))) return;
       const labels = item.querySelectorAll('span.font-openai-sans, [data-menu-row-content] span.font-openai-sans');
       const codexItem = Array.from(labels).some(label => normalizeText(label.textContent) === 'codex');
       if (codexItem || normalizeText(item.textContent) === 'codex') {
@@ -11072,6 +11105,8 @@
         toggle.tabIndex = -1;
       }
     });
+
+    if (PERSONALIZATION_SHOW_CODEX_INSTRUCTIONS) return;
 
     const codexSettingsLabels = new Set(['codex']);
     forEachMatch(scope, SETTINGS_ROW_SELECTOR, row => {
@@ -11239,6 +11274,7 @@
         polishSidebarNavigation();
         maintainSidebarStageReveal(document);
         removePluginFeaturedPromo(document);
+        if (IS_FIREFOX_ANDROID) reconcileHomeChatModeSwitch(document);
       }, delay));
     }
   }

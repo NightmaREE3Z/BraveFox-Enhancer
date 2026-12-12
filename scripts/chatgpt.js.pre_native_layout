@@ -61,6 +61,29 @@
   const PERSONALIZATION_CLASS = 'bravefox-chatgpt-personalization';
   const HIDDEN_CLASS = 'bravefox-chatgpt-hidden';
 
+  const HOME_MODE_CHAT_GROUP_ATTR = 'data-bravefox-home-chat-group';
+  const HOME_MODE_WORK_HIDDEN_ATTR = 'data-bravefox-home-work-hidden';
+  const HOME_MODE_GROUP_SELECTOR = [
+    '[data-testid*="home-mode" i]', '[class*="home-mode" i]',
+    '[role="group"]', '[role="tablist"]',
+    'header .inline-grid', 'header .grid-cols-2'
+  ].join(', ');
+
+  // === ChatGPT Work home/welcome headline =======================================
+  // Set replacementText to a string to customize it, or null to keep the native text.
+  const CHATGPT_HOME_HEADLINE_CUSTOMIZATION = {
+    enabled: true,
+    replacements: [
+      {
+        nativeText: 'Mitä haluat työstää?',
+        replacementText: null
+      }
+    ]
+  };
+  const CHATGPT_WORK_HEADLINE_ROOT_SELECTOR = '[data-feature="game-source"] div.relative.w-full.min-w-0.text-center.select-none';
+  let workHeadlineObserver = null;
+  let observedWorkHeadlineRoots = [];
+
   const PERSONALIZATION_PROMPT = 'ChatGPT Personalization settings are password protected';
   const MEMORY_SUMMARY_PROMPT = 'Are you sure you want to do this? Enter password';
 
@@ -152,6 +175,8 @@
   const GPT_HARD_CURATION_MS = 8000;
 
   const IS_ANDROID = /Android/i.test(navigator.userAgent);
+  const IS_FIREFOX_ANDROID = IS_ANDROID && /Firefox\//i.test(navigator.userAgent);
+  const PERSONALIZATION_SHOW_CODEX_INSTRUCTIONS = !IS_FIREFOX_ANDROID;
   // Always-on route polling is only a location.href string comparison. It is cheap, and
   // provides a deterministic fallback when ChatGPT's SPA navigation skips browser events.
   const ROUTE_POLL_MS = IS_ANDROID ? 900 : 500;
@@ -462,6 +487,20 @@
     const style = document.createElement('style');
     style.id = STYLE_ID;
     style.textContent = `
+      /* Work-mode chrome: collapse the desktop app button and the connect-plugins
+       * submenu before paint. Collapse its group/separator only if it is alone. */
+      button.h-token-button-composer-sm:has(> svg use[href*="#codex-icon-desktop-"]),
+      div[role="menuitem"][aria-haspopup="menu"]:has(> [data-menu-row-content="true"] > [data-leading-icon-slot="menu"] svg use[href*="#codex-icon-plugin-"]),
+      div.flex.flex-col:has(> div[role="menuitem"][aria-haspopup="menu"]:only-child > [data-menu-row-content="true"] > [data-leading-icon-slot="menu"] svg use[href*="#codex-icon-plugin-"]),
+      div[class*="--app-menu-separator-inset"][class*="--app-menu-separator-gutter"]:has(> div.h-px.w-full.bg-border):has(+ div.flex.flex-col > div[role="menuitem"][aria-haspopup="menu"]:only-child > [data-menu-row-content="true"] > [data-leading-icon-slot="menu"] svg use[href*="#codex-icon-plugin-"]) {
+        display: none !important;
+        visibility: hidden !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
+        animation: none !important;
+        transition: none !important;
+      }
+
       html.${GATED_CLASS},
       html.${GATED_CLASS} body {
         overflow: hidden !important;
@@ -478,6 +517,18 @@
         display: none !important;
         visibility: hidden !important;
         opacity: 0 !important;
+        pointer-events: none !important;
+      }
+
+      /* Optional Chat-only layout. When Work is hidden, collapse its slot
+       * without hiding the header or native Chat control. */
+      [${HOME_MODE_CHAT_GROUP_ATTR}="true"] {
+        grid-template-columns: minmax(0, 1fr) !important;
+      }
+
+      [${HOME_MODE_WORK_HIDDEN_ATTR}="true"] {
+        display: none !important;
+        visibility: hidden !important;
         pointer-events: none !important;
       }
 
@@ -499,6 +550,22 @@
         opacity: 1 !important;
         pointer-events: auto !important;
       }
+
+      ${!PERSONALIZATION_SHOW_CODEX_INSTRUCTIONS ? `
+      /* Android-only Codex instructions cleanup. */
+      #personalization-codex-instructions,
+      [data-settings-search-entry="personalization-codex-instructions"],
+      html.${PERSONALIZATION_CLASS} div[class~="@container/settings-row"]:has(button[aria-label*="Codex" i]),
+      html.${PERSONALIZATION_CLASS} div.flex.justify-between.gap-2:has(> button[aria-label*="Codex" i]),
+      html.${PERSONALIZATION_CLASS} [role="tab"][value="codex"],
+      html.${PERSONALIZATION_CLASS} [role="tab"][data-value="codex"],
+      [role="dialog"] [role="tab"][value="codex"],
+      [role="dialog"] [role="tab"][data-value="codex"] {
+        display: none !important;
+        visibility: hidden !important;
+        pointer-events: none !important;
+      }
+      ` : ''}
 
       /* Hide the legacy-memory upgrade nag before ChatGPT can paint it. */
       html.${PERSONALIZATION_CLASS}
@@ -1020,6 +1087,7 @@
     lastUrl = location.href;
     void synchronizeRoute();
     scheduleGeneralUiScan(true);
+    scheduleSidebarPolishRetries();
     return true;
   }
 
@@ -1288,6 +1356,18 @@
 
   function hideSensitiveMemoryControls(scope = document) {
     if (!isPersonalizationRoute()) return;
+    if (!PERSONALIZATION_SHOW_CODEX_INSTRUCTIONS) {
+      forEachMatch(scope, '[role="tab"], [role="menuitem"], button, a', item => {
+        if (normalizeText(item.textContent) === 'codex' &&
+            item.closest('[role="dialog"], [role="tablist"], [data-testid*="settings" i]')) hideElement(item);
+      });
+      forEachMatch(scope, 'div[class~="@container/settings-row"], div.flex.justify-between.gap-2, div.border-token-border-light.flex.min-h-15.items-center.border-b', row => {
+        if (row.querySelector('button[aria-label*="Codex" i]') ||
+            (row.querySelectorAll('button').length <= 2 &&
+             Array.from(row.querySelectorAll('label, span, div, p')).some(leaf =>
+               !leaf.children.length && normalizeText(leaf.textContent) === 'codex'))) hideElement(row);
+      });
+    }
     hideMemoryEnableRows(scope);
     hideEnhancedMemoryBanners(scope);
     removeDeleteAllMemoriesItems(scope);
@@ -2372,6 +2452,8 @@
       sidebarPolishTimers.push(window.setTimeout(() => {
         polishSidebarNavigation();
         removePluginFeaturedPromo(document);
+        if (IS_FIREFOX_ANDROID) reconcileHomeChatModeSwitch(document);
+        reconcileWorkHomeHeadline();
       }, delay));
     }
   }
@@ -2381,7 +2463,82 @@
     element.setAttribute('aria-hidden', 'true');
   }
 
+  function getHomeModeButtonKind(button) {
+    const labels = [
+      button.textContent, button.getAttribute('aria-label'),
+      button.getAttribute('title'), button.getAttribute('data-value'),
+      button.getAttribute('value')
+    ].map(normalizeText);
+    if (labels.some(label => /^(?:chat|chat mode|switch to chat mode|keskustelu|keskustelutila|vaihda keskustelutilaan)$/.test(label))) return 'chat';
+    if (labels.some(label => /^(?:work|work mode|switch to work mode|työ|työtila|vaihda työtilaan)$/.test(label))) return 'work';
+    return '';
+  }
+
+  function reconcileHomeChatModeSwitch(scope = document) {
+    // Confirm the native Chat/Work pair before hiding Work on Firefox Android.
+    if (!IS_FIREFOX_ANDROID) return;
+    const candidates = new Set();
+    if (scope instanceof Element) {
+      if (scope.matches(HOME_MODE_GROUP_SELECTOR)) candidates.add(scope);
+      for (let ancestor = scope.parentElement; ancestor; ancestor = ancestor.parentElement) {
+        if (ancestor.matches(HOME_MODE_GROUP_SELECTOR)) candidates.add(ancestor);
+        if (ancestor.matches('header, [role="banner"], main, body')) break;
+      }
+    }
+    if (typeof scope?.querySelectorAll === 'function') {
+      for (const candidate of scope.querySelectorAll(HOME_MODE_GROUP_SELECTOR)) candidates.add(candidate);
+    }
+    for (const candidate of candidates) {
+      if (candidate.closest('[data-message-author-role], [data-role="user"], [data-role="assistant"], ' +
+          '[data-message-author], [data-conversation-role], [data-markdown-text-style="assistant-message"], ' +
+          '[data-user-message-bubble="true"], [data-testid^="conversation-turn-"], section[data-turn], ' +
+          'article[data-turn], .user-turn, .agent-turn, [data-bravefox-message-turn], [role="dialog"], [role="menu"]')) continue;
+      const buttons = Array.from(candidate.querySelectorAll('button, [role="tab"]'));
+      if (buttons.length !== 2) continue;
+      const chat = buttons.find(button => getHomeModeButtonKind(button) === 'chat');
+      const work = buttons.find(button => getHomeModeButtonKind(button) === 'work');
+      if (!chat || !work || chat === work) continue;
+      // Only mark the innermost matching group so unrelated header layout
+      // wrappers keep their native grid and sizing.
+      const nested = Array.from(candidate.querySelectorAll(HOME_MODE_GROUP_SELECTOR))
+        .some(group => group.contains(chat) && group.contains(work));
+      if (!nested) candidate.setAttribute(HOME_MODE_CHAT_GROUP_ATTR, 'true');
+      else candidate.removeAttribute(HOME_MODE_CHAT_GROUP_ATTR);
+      work.setAttribute(HOME_MODE_WORK_HIDDEN_ATTR, 'true');
+    }
+  }
+
+  function reconcileWorkHomeHeadline() {
+    const config = CHATGPT_HOME_HEADLINE_CUSTOMIZATION;
+    if (!config.enabled || !config.replacements.some(rule => typeof rule.replacementText === 'string')) return;
+
+    const roots = Array.from(document.querySelectorAll(CHATGPT_WORK_HEADLINE_ROOT_SELECTOR))
+      .filter(root => !root.closest('[data-message-author-role], [data-testid^="conversation-turn-"], [data-markdown-text-style="assistant-message"]'));
+    for (const root of roots) {
+      for (const headline of root.querySelectorAll('h1 > span, h1:not(:has(span))')) {
+        const nativeText = String(headline.textContent || '').replace(/\s+/g, ' ').trim();
+        const rule = config.replacements.find(candidate => candidate.nativeText === nativeText);
+        if (rule && typeof rule.replacementText === 'string' && headline.textContent !== rule.replacementText) {
+          headline.textContent = rule.replacementText;
+        }
+      }
+    }
+
+    // Observe only the splash wrappers, never the streaming conversation DOM.
+    if (roots.length === observedWorkHeadlineRoots.length &&
+        roots.every((root, index) => root === observedWorkHeadlineRoots[index])) return;
+    workHeadlineObserver?.disconnect();
+    observedWorkHeadlineRoots = roots;
+    if (!roots.length) return;
+    if (!workHeadlineObserver) workHeadlineObserver = new MutationObserver(reconcileWorkHomeHeadline);
+    for (const root of roots) {
+      workHeadlineObserver.observe(root, { childList: true, subtree: true, characterData: true });
+    }
+  }
+
   function cleanChatGptUi(scope = document) {
+    reconcileHomeChatModeSwitch(scope);
+    reconcileWorkHomeHeadline();
     polishSidebarNavigation();
     removePluginFeaturedPromo(scope);
     forEachMatch(scope, 'div[role="menuitem"]', item => {

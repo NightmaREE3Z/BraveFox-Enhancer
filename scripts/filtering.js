@@ -40,6 +40,8 @@
 // @match        *://*.proshop.fi/*
 // @match        *://verkkokauppa.com/*
 // @match        *://*.verkkokauppa.com/*
+// @match        *://pwrestling.com/*
+// @match        *://*.pwrestling.com/*
 // @grant        none
 // @run-at       document-start
 // ==/UserScript==
@@ -59,7 +61,8 @@
     //   7) no-glimpse Nudography listing, fake/ad cleanup, and search interception; and
     //   8) Alastonsuomi native women-only galleries, no-glimpse profiles, gender options, and search guards; and
     //   9) Clipsey no-glimpse Rabu video-ad removal; and
-    //  10) editable, no-glimpse RTX 5070 Ti product-text customization on Proshop/Verkkokauppa.
+    //  10) editable, no-glimpse RTX 5070 Ti product-text customization on Proshop/Verkkokauppa; and
+    //  11) PWrestling no-glimpse Sportsframe and low-quality stream-link filtering.
     // It must remain completely dormant everywhere else, even when an extension manifest from an
     // older build still injects the file broadly.
     const BRAVEFOX_FILTERING_HOST = String(window.location.hostname || '')
@@ -73,6 +76,56 @@
         BRAVEFOX_FILTERING_HOST.endsWith('.proshop.fi');
     const BRAVEFOX_IS_VERKKOKAUPPA = BRAVEFOX_FILTERING_HOST === 'verkkokauppa.com' ||
         BRAVEFOX_FILTERING_HOST.endsWith('.verkkokauppa.com');
+
+    const BRAVEFOX_IS_PWRESTLING = BRAVEFOX_FILTERING_HOST === 'pwrestling.com' ||
+        BRAVEFOX_FILTERING_HOST.endsWith('.pwrestling.com');
+
+    if (BRAVEFOX_IS_PWRESTLING) {
+        // CSS-first at document-start: existing and dynamically inserted links
+        // collapse without waiting for a DOM scan, network fetch or timer.
+        const installPWrestlingStreamStyle = () => {
+            const root = document.head || document.documentElement;
+            if (!root) return false;
+            if (document.getElementById('bravefox-pwrestling-stream-hide')) return true;
+
+            // Match the destination hostname, not a lookalike or a query-string mention.
+            // Include HTTP(S), protocol-relative URLs with standard hostname boundaries.
+            const sportsframeHrefs = ['https://', 'http://', '//'].flatMap(protocol => {
+                const host = `${protocol}sportsframe.me`;
+                return [`[href="${host}" i]`, ...['/', '?', '#'].map(boundary =>
+                    `[href^="${host}${boundary}" i]`)];
+            }).join(', ');
+            const sportsframeLink = `a.su-button:is(${sportsframeHrefs})`;
+            const lowQualityLink = 'a.sslg-link[data-sslg-id$="_LQ" i]';
+            // Require the supplied heading/line-break structure and at least one
+            // matching button. Never collapse a group containing another link.
+            const allSportsframeGroup = `p.has-text-align-center:has(> span:first-child + br):has(> ${sportsframeLink}):not(:has(a:not(${sportsframeLink})))`;
+
+            const style = document.createElement('style');
+            style.id = 'bravefox-pwrestling-stream-hide';
+            style.textContent = `
+                ${sportsframeLink},
+                ${lowQualityLink},
+                ${allSportsframeGroup} {
+                    display: none !important;
+                    visibility: hidden !important;
+                    opacity: 0 !important;
+                    pointer-events: none !important;
+                    animation: none !important;
+                    transition: none !important;
+                }
+            `;
+            root.appendChild(style);
+            return true;
+        };
+        if (!installPWrestlingStreamStyle()) {
+            const observer = new MutationObserver(() => {
+                if (installPWrestlingStreamStyle()) observer.disconnect();
+            });
+            observer.observe(document, { childList: true });
+        }
+        return;
+    }
 
     if (BRAVEFOX_IS_PROSHOP || BRAVEFOX_IS_VERKKOKAUPPA) {
         // === RTX 5070 Ti product text — editable like ChatGPT's error messages ===
