@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YouTube Channel Blocklist</title>
+  <link rel="stylesheet" href="../css/YTChannelManager.css">
+</head>
+<body>
+  <main>
+    <header><span class="eyebrow">BRAVEFOX ENHANCER</span><h1>YouTube Channel Blocklist</h1><p>Hide a channel from YouTube on every connected device. Remove it here to show it again.</p></header>
+    <section aria-labelledby="listHeading">
+      <div class="sectionhead"><h2 id="listHeading">Hidden channels</h2><span id="count"></span></div>
+      <p class="muted" id="activeProfile"></p>
+      <input id="search" type="search" placeholder="Search hidden channels" aria-label="Search hidden channels">
+      <ul id="channels" aria-live="polite"></ul>
+      <p id="empty" class="muted" hidden>No matching hidden channels.</p>
+    </section>
+    <section aria-labelledby="syncHeading">
+      <div class="sectionhead"><h2 id="syncHeading">GitHub synchronization</h2><span id="syncState" class="pill">Loading</span></div>
+      <p class="muted" id="target"></p>
+      <p class="notice">Use the same profile on every device. This is profile-based, not automatic Gmail detection. If the repository is public, channel names and IDs (including Git history) are public. Enable sync only if that is acceptable.</p>
+      <form id="settings" autocomplete="off">
+        <label for="profile">List profile</label>
+        <select id="profile"><option value="haukkis">Haukkis</option><option value="tapsa">Tapsa</option></select>
+        <label class="check"><input type="checkbox" id="enabled"> Enable GitHub synchronization</label>
+        <label class="check" id="existingWrap" hidden><input type="checkbox" id="existing"> Reuse this Firefox Enhancer's existing Focus Master GitHub token</label>
+        <div id="tokenWrap"><label for="token">GitHub personal access token</label><input id="token" type="password" placeholder="Leave blank to keep saved token" autocomplete="off" spellcheck="false"><small id="tokenStatus" class="muted"></small></div>
+        <div class="buttons"><button type="submit" id="save">Save settings</button><button type="button" class="secondary" id="sync">Sync now</button><button type="button" class="secondary" id="clearToken">Forget saved token</button></div>
+      </form>
+      <p id="status" role="status" aria-live="polite"></p>
+    </section>
+    <footer>Local filtering works offline. Other devices receive changes after their next successful sync.</footer>
+  </main>
+  <script src="../scripts/YTChannelManager.js"></script>
+</body>
+</html>

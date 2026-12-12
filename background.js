@@ -1,3 +1,4 @@
+import './scripts/YTChannelSync.js';
 import './scripts/elementselect.js';
 
 // Register the lightweight Reddit TLD bridge before the other background work.

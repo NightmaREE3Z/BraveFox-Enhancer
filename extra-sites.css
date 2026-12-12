@@ -1,0 +1,19 @@
+/* NextDNS only: register on nextdns.io / my.nextdns.io at document_start. */
+html a[href*="/reset-password" i],
+html a[href^="reset-password" i] {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+    transition: none !important;
+    animation: none !important;
+}
+html div.mt-1.text-end:has(a[href*="/reset-password" i], a[href^="reset-password" i]),
+html:has(input[type="password"]) div.mt-1.text-end[style*="font-size"][style*="0.8em"]:has(a) {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+    transition: none !important;
+    animation: none !important;
+}
