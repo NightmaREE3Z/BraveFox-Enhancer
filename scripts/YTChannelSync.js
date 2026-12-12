@@ -4,6 +4,7 @@ const api = globalThis.browser ?? globalThis.chrome;
 const KEY = 'enhancer.youtube.channels.v1';
 const TOKEN = 'enhancer.youtube.channels.token.v1';
 const ALARM = 'enhancer-youtube-channels-sync';
+const SYNC_INTERVAL_MINUTES = 1;
 const DEBOUNCE = 'enhancer-youtube-channels-push';
 const PROFILES = { haukkis: 'blockedYouTubeChannels.json', tapsa: 'blockedYouTubeChannelsDad.json' };
 const BASE = 'https://api.github.com/repos/NightmaREE3Z/Focus-Master/contents/';
@@ -339,9 +340,9 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
 });
 api.alarms.onAlarm.addListener(alarm => { if (alarm.name === ALARM || alarm.name === DEBOUNCE) void sync(true); });
-function start() { api.alarms.create(ALARM, { periodInMinutes: 15 }); void sync(); }
+function start() { api.alarms.create(ALARM, { periodInMinutes: SYNC_INTERVAL_MINUTES }); void sync(); }
 api.runtime.onInstalled.addListener(start);
 api.runtime.onStartup.addListener(start);
 if (!driveInfo().firefox && api.identity?.onSignInChanged) api.identity.onSignInChanged.addListener(() => { lastRecoveryAttempt = 0; void sync(true); });
 // Firefox event pages and Chromium service workers may be restarted independently.
-void api.alarms.get(ALARM).then(alarm => { if (!alarm) api.alarms.create(ALARM, { periodInMinutes: 15 }); }).catch(() => {});
+void api.alarms.get(ALARM).then(alarm => { if (!alarm || alarm.periodInMinutes !== SYNC_INTERVAL_MINUTES) api.alarms.create(ALARM, { periodInMinutes: SYNC_INTERVAL_MINUTES }); }).catch(() => {});

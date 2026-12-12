@@ -14,7 +14,7 @@ const PROFILES = Object.freeze({
 });
 // Set this once in the distributed Firefox build, using a Google web OAuth client
 // from the SAME Cloud project as BFE. See README-YOUTUBE-CHANNELS.txt.
-const FIREFOX_CLIENT_ID = '';
+const FIREFOX_CLIENT_ID = '917254974311-8lrggora35d6b56ghvleg5evhkq4dpal.apps.googleusercontent.com';
 const CLIENT_RE = /^\d+-[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/;
 const configured = id => CLIENT_RE.test(id || '') && !id.startsWith('000000000000-');
 function firefoxRedirect() {
