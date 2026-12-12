@@ -219,9 +219,17 @@
     'button[aria-haspopup="menu"][aria-label^="Switch mode, current mode "]'
   ].join(', ');
   const CODEX_UI_HIDDEN_ATTR = 'data-bravefox-codex-hidden';
-  // Legacy Android home-mode switch and native-app upsell are UI-only exclusions.
-  // Keep existing Codex controls and normal ChatGPT dialogs untouched.
-  const HOME_MODE_LEGACY_HIDDEN_ATTR = 'data-bravefox-home-mode-hidden';
+  // Keep the native Chat control available on desktop and legacy Android layouts.
+  // Set to false to hide Work again while keeping the native Chat control and Alt+1.
+  const HOME_MODE_SHOW_WORK = false;
+  const HOME_MODE_CHAT_GROUP_ATTR = 'data-bravefox-home-chat-group';
+  const HOME_MODE_CHAT_BUTTON_ATTR = 'data-bravefox-home-chat-button';
+  const HOME_MODE_WORK_HIDDEN_ATTR = 'data-bravefox-home-work-hidden';
+  const HOME_MODE_GROUP_SELECTOR = [
+    '[data-testid*="home-mode" i]', '[class*="home-mode" i]',
+    '[role="group"]', '[role="tablist"]',
+    'header .inline-grid', 'header .grid-cols-2'
+  ].join(', ');
   const ANDROID_APP_UPSELL_ROOT_CLASS = 'bravefox-hide-android-app-upsell';
   const ANDROID_APP_UPSELL_HIDDEN_ATTR = 'data-bravefox-android-app-upsell-hidden';
   // Firefox Nightly's app-install banner uses a stable beacon identifier even
@@ -1935,7 +1943,7 @@
   if (document.documentElement.classList.contains(SPACE_TABS_WAIT_CLASS)) {
     window.setTimeout(() => document.documentElement.classList.remove(SPACE_TABS_WAIT_CLASS), 4500);
   }
-  hideLegacyHomeModeSwitch(document);
+  reconcileHomeChatModeSwitch(document);
   suppressAndroidAppUpsell(document);
   enforceCodexAndVoicePolicy(document);
   // Warm ChatGPT's bearer token immediately in the background. Full conversation
@@ -1946,6 +1954,7 @@
   installNavigationGuards();
   installConversationRestrictionReload();
   installInteractionGuards();
+  document.addEventListener('keydown', handleHomeChatModeShortcut, true);
   installThinkingEffortEdgeLock();
   braveFoxEnhanceTwoStopControls(document);
   braveFoxHideWorkBranchItems(document);
@@ -2933,21 +2942,15 @@
         pointer-events: none !important;
       }
 
-      /* Chat/Work home-mode switcher. Collapse its dedicated header wrapper at
-       * document_start, before either button or the pill background can paint.
-       * Do not hide the surrounding header or other header actions. */
-      div[class~="@container/home-mode-toggle"],
-      [data-testid="home-mode-toggle"],
-      [data-testid="home-mode-switcher"],
-      [class*="home-mode-toggle"],
-      [role="group"][aria-label="Kirjoitustila"],
-      [role="group"][aria-label="Writing mode"],
-      [role="group"][aria-label="Chat and Work"],
-      header div.inline-grid.grid-cols-2:has(> button[aria-pressed="true"]):has(> button[aria-pressed="false"]),
-      [${HOME_MODE_LEGACY_HIDDEN_ATTR}="true"] {
+      /* Optional Chat-only layout. When Work is hidden, collapse its slot
+       * without hiding the header or native Chat control. */
+      [${HOME_MODE_CHAT_GROUP_ATTR}="true"] {
+        grid-template-columns: minmax(0, 1fr) !important;
+      }
+
+      [${HOME_MODE_WORK_HIDDEN_ATTR}="true"] {
         display: none !important;
         visibility: hidden !important;
-        opacity: 0 !important;
         pointer-events: none !important;
       }
 
@@ -7849,7 +7852,7 @@
               braveFoxHideWorkBranchItems(parent.closest('[role="menuitem"]'));
             }
             if (IS_ANDROID && parent instanceof Element) suppressAndroidAppUpsell(parent);
-            if (parent instanceof Element) hideLegacyHomeModeSwitch(parent);
+            if (parent instanceof Element) reconcileHomeChatModeSwitch(parent);
             if (parent instanceof Element && normalizeText(parent.textContent) === 'codex') {
               const codexItem = parent.closest('[role="menuitem"], [role="tab"], a, button');
               if (codexItem) enforceCodexAndVoicePolicy(codexItem);
@@ -7918,7 +7921,7 @@
             // Both policies run during the existing MutationObserver microtask,
             // before the newly mounted modal/backdrop can be painted.
             if (IS_ANDROID) suppressAndroidAppUpsell(node);
-            hideLegacyHomeModeSwitch(node);
+            reconcileHomeChatModeSwitch(node);
             if (node.matches?.('[role="menuitem"], [role="menu"], [role="dialog"]') ||
                 node.querySelector?.('[role="menuitem"], [role="menu"], [role="dialog"]')) {
               braveFoxHideWorkBranchItems(node);
@@ -10845,32 +10848,79 @@
     return true;
   }
 
-  function hideLegacyHomeModeSwitch(scope = document) {
-    // Old Android UI buckets may drop @container/home-mode-toggle and the
-    // writing-mode aria-label. Confirm both button texts before marking a group.
+  function getHomeModeButtonKind(button) {
+    const labels = [
+      button.textContent, button.getAttribute('aria-label'),
+      button.getAttribute('title'), button.getAttribute('data-value'),
+      button.getAttribute('value')
+    ].map(normalizeText);
+    if (labels.some(label => /^(?:chat|chat mode|switch to chat mode|keskustelu|keskustelutila|vaihda keskustelutilaan)$/.test(label))) return 'chat';
+    if (labels.some(label => /^(?:work|work mode|switch to work mode|työ|työtila|vaihda työtilaan)$/.test(label))) return 'work';
+    return '';
+  }
+
+  function reconcileHomeChatModeSwitch(scope = document) {
+    // Reuse existing startup, route and mutation hooks. Confirm the native
+    // Chat/Work pair before changing anything, including legacy mobile groups.
     const candidates = new Set();
-    const selector = [
-      '[role="group"]', '[role="tablist"]',
-      '[data-testid*="home-mode" i]', '[class*="home-mode" i]',
-      'header .inline-grid', 'header .grid-cols-2'
-    ].join(', ');
     if (scope instanceof Element) {
-      if (scope.matches(selector)) candidates.add(scope);
-      const ancestor = scope.closest(selector);
-      if (ancestor) candidates.add(ancestor);
-    }
-    if (typeof scope?.querySelectorAll === 'function') {
-      for (const candidate of scope.querySelectorAll(selector)) candidates.add(candidate);
-    }
-    for (const candidate of candidates) {
-      if (candidate.closest('[data-message-author-role], [data-bravefox-message-turn]')) continue;
-      const buttons = candidate.querySelectorAll('button');
-      if (buttons.length !== 2) continue;
-      const labels = Array.from(buttons, button => normalizeText(button.textContent));
-      if (labels.includes('chat') && labels.includes('work')) {
-        candidate.setAttribute(HOME_MODE_LEGACY_HIDDEN_ATTR, 'true');
+      if (scope.matches(HOME_MODE_GROUP_SELECTOR)) candidates.add(scope);
+      for (let ancestor = scope.parentElement; ancestor; ancestor = ancestor.parentElement) {
+        if (ancestor.matches(HOME_MODE_GROUP_SELECTOR)) candidates.add(ancestor);
+        if (ancestor.matches('header, [role="banner"], main, body')) break;
       }
     }
+    if (typeof scope?.querySelectorAll === 'function') {
+      for (const candidate of scope.querySelectorAll(HOME_MODE_GROUP_SELECTOR)) candidates.add(candidate);
+    }
+    for (const candidate of candidates) {
+      if (isInsideConversationContent(candidate) ||
+          candidate.closest('[data-bravefox-message-turn], [role="dialog"], [role="menu"]')) continue;
+      const buttons = Array.from(candidate.querySelectorAll('button, [role="tab"]'));
+      if (buttons.length !== 2) continue;
+      const chat = buttons.find(button => getHomeModeButtonKind(button) === 'chat');
+      const work = buttons.find(button => getHomeModeButtonKind(button) === 'work');
+      if (!chat || !work || chat === work) continue;
+      // Only mark the innermost matching group so unrelated header layout
+      // wrappers keep their native grid and sizing.
+      const nested = Array.from(candidate.querySelectorAll(HOME_MODE_GROUP_SELECTOR))
+        .some(group => group.contains(chat) && group.contains(work));
+      if (!HOME_MODE_SHOW_WORK && !nested) candidate.setAttribute(HOME_MODE_CHAT_GROUP_ATTR, 'true');
+      else candidate.removeAttribute(HOME_MODE_CHAT_GROUP_ATTR);
+      chat.setAttribute(HOME_MODE_CHAT_BUTTON_ATTR, 'true');
+      chat.setAttribute('aria-keyshortcuts', 'Alt+1');
+      if (HOME_MODE_SHOW_WORK) work.removeAttribute(HOME_MODE_WORK_HIDDEN_ATTR);
+      else work.setAttribute(HOME_MODE_WORK_HIDDEN_ATTR, 'true');
+    }
+  }
+
+  function handleHomeChatModeShortcut(event) {
+    if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+        event.repeat || event.isComposing || event.defaultPrevented ||
+        (event.code !== 'Digit1' && event.key !== '1')) return;
+    if (event.target instanceof Element &&
+        event.target.closest('[role="dialog"], [role="menu"], input[type="password"]')) return;
+    // Do not switch underneath an open dialog or a BraveFox interaction gate.
+    if (Array.from(document.querySelectorAll('[role="dialog"], dialog[open]'))
+      .some(dialog => dialog.getClientRects().length > 0 &&
+        window.getComputedStyle(dialog).visibility !== 'hidden')) return;
+
+    reconcileHomeChatModeSwitch(document);
+    const chat = Array.from(document.querySelectorAll('[' + HOME_MODE_CHAT_BUTTON_ATTR + '="true"]'))
+      .find(button => button instanceof HTMLElement && !button.matches(':disabled, [aria-disabled="true"]') &&
+        !button.closest('[inert], [aria-hidden="true"]') &&
+        button.getClientRects().length > 0 &&
+        window.getComputedStyle(button).visibility !== 'hidden' &&
+        window.getComputedStyle(button).pointerEvents !== 'none');
+    if (!chat) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+    if (chat.getAttribute('aria-pressed') === 'true' ||
+        chat.getAttribute('aria-selected') === 'true' ||
+        chat.getAttribute('data-state') === 'active') return;
+    chat.click();
   }
 
   function suppressAndroidAppUpsell(scope = document) {
@@ -18757,7 +18807,7 @@
 
   function cleanChatGptUi(scope = document) {
     ensureBraveFoxAppearanceCards(scope);
-    hideLegacyHomeModeSwitch(scope);
+    reconcileHomeChatModeSwitch(scope);
     suppressAndroidAppUpsell(scope);
     applyGoogleOnlyLoginPolicy(scope);
     applyAccountAndSettingsCleanup(scope);

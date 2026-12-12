@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YTClean
-// @version	 29.9.5
-// @date     	 2026-11-16
+// @version	 30.2.0
+// @date     	 2026-12-12
 // @description  Enhances my YouTube experience by blocking trackers and hiding garbage, such as shorts.
 // @match        https://*.youtube.com/*
 // @run-at       document-start
@@ -878,6 +878,593 @@
         '.ytLockupViewModelWrapper'
     ].join(', ');
 
+    // === Persistent, site-wide channel hiding ===
+    // Independent of the keyword/whitelist filters. Never remove YouTube's renderer nodes.
+    const ytHiddenChannelStorageKey = 'ytclean.hiddenChannels.v1';
+    const ytHiddenChannelMarker = 'data-ytclean-hidden-channel';
+    const ytHiddenChannelShelfMarker = 'data-ytclean-hidden-channel-shelf';
+    const ytChannelShelfSelector = 'ytd-shelf-renderer, ytm-shelf-renderer, ytd-rich-shelf-renderer, grid-shelf-view-model';
+    const ytHiddenChannelMenuMarker = 'data-ytclean-hide-channel-menu';
+    const ytHiddenChannelLabel = 'Piilota kanava YouTubessa';
+    const ytChannelOwnerSelector = 'ytd-video-owner-renderer, ytm-slim-owner-renderer, ytm-video-owner-renderer, ytd-watch-metadata #owner';
+    const ytChannelHeaderSelector = 'ytd-c4-tabbed-header-renderer, ytd-page-header-renderer, page-header-view-model, ytd-channel-tagline-renderer';
+    const ytChannelExtraCardSelector = [
+        'ytd-channel-renderer', 'ytm-channel-renderer', 'ytd-grid-channel-renderer',
+        'ytd-guide-entry-renderer', 'ytd-mini-guide-entry-renderer', 'ytm-guide-entry-renderer',
+        'ytd-playlist-renderer', 'ytd-grid-playlist-renderer', 'ytd-compact-playlist-renderer',
+        'ytd-backstage-post-renderer', 'ytd-post-renderer', 'ytm-post-renderer',
+        'ytd-comment-view-model', 'ytd-comment-renderer', 'ytm-comment-renderer',
+        'ytd-shorts-lockup-view-model', 'ytm-shorts-lockup-view-model', 'ytd-miniplayer',
+        'ytm-compact-video-renderer', 'ytm-video-with-context-renderer', 'ytm-video-renderer', 'ytm-playlist-video-renderer', 'ytm-channel-list-item-renderer'
+    ].join(', ');
+    const ytChannelCardSelector = ytVideoCardSelector + ', ' + ytChannelExtraCardSelector;
+    const ytChannelAuthorSelector = [
+        'ytd-channel-name a[href]', '#channel-name a[href]', 'a#channel-name[href]',
+        'a#author-text[href]', 'a#author-thumbnail[href]', '#author a[href]',
+        'a#avatar-link[href]', 'ytm-channel-name a[href]', '.media-item-byline a[href]', 'a.ytm-channel-name[href]', 'ytm-slim-owner-renderer a[href]', 'a#main-link[href]', 'a#endpoint[href]',
+        'yt-content-metadata-view-model a[href]', '.ytContentMetadataViewModelHost a[href]',
+        '.yt-content-metadata-view-model a[href]', '.ytLockupMetadataViewModelMetadata a[href]',
+        '.yt-lockup-metadata-view-model__metadata a[href]'
+    ].join(', ');
+    let ytHiddenChannels = [];
+    let ytChannelMenuContext = null;
+    let ytChannelNavigating = false;
+    let ytHiddenChannelEarlyObserver = null;
+
+    function hiddenYTChannelPath(value) {
+        try {
+            const url = new URL(String(value || ''), location.origin);
+            if (!/(^|\.)youtube\.com$/i.test(url.hostname)) return '';
+            const path = decodeURIComponent(url.pathname);
+            const match = path.match(/^\/(channel\/UC[A-Za-z0-9_-]{22}|@[^/]+|(?:user|c)\/[^/]+)(?:\/|$)/i);
+            if (!match) return '';
+            // UC identifiers are case-sensitive; handles and vanity paths are not.
+            return /^channel\//i.test(match[1]) ? '/channel/' + match[1].slice(8) : '/' + match[1].toLowerCase();
+        } catch (e) { return ''; }
+    }
+
+    function hiddenYTChannelName(value) {
+        return String(value || '').normalize('NFKC').replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+    }
+
+    const ytChannelAPI = globalThis.browser ?? globalThis.chrome;
+    let ytChannelProfile = '';
+    let ytChannelRevision = 0;
+    let ytChannelRefreshPending = false;
+
+    function readLegacyYTChannels() {
+        try { const entries = JSON.parse(localStorage.getItem(ytHiddenChannelStorageKey) || '[]'); return Array.isArray(entries) ? entries : []; }
+        catch (e) { return []; }
+    }
+
+    async function refreshHiddenYTChannels(action = 'get') {
+        if (!ytChannelAPI?.runtime?.sendMessage) return;
+        if (ytChannelRefreshPending) return;
+        ytChannelRefreshPending = true;
+        const revision = ++ytChannelRevision;
+        try {
+            const legacy = action === 'get' ? readLegacyYTChannels() : [];
+            const response = await ytChannelAPI.runtime.sendMessage({ type: 'ENHANCER_YOUTUBE_CHANNELS', action, legacy });
+            if (!response?.ok) return;
+            if (legacy.length) { try { localStorage.removeItem(ytHiddenChannelStorageKey); } catch (e) {} }
+            if (revision !== ytChannelRevision) return;
+            ytChannelProfile = response.profile;
+            ytHiddenChannels = response.entries;
+            scanHiddenYTChannels();
+        } catch (e) {} finally { ytChannelRefreshPending = false; }
+    }
+
+    async function saveHiddenYTChannel(identity, profile) {
+        try {
+            ++ytChannelRevision;
+            const response = await ytChannelAPI.runtime.sendMessage({ type: 'ENHANCER_YOUTUBE_CHANNELS', action: 'add', entry: identity, profile });
+            if (!response?.ok) return false;
+            ytChannelProfile = response.profile;
+            ytHiddenChannels = response.entries;
+            return true;
+        } catch (e) { return false; }
+    }
+
+    function hiddenYTChannelMatches(identity) {
+        if (!identity) return false;
+        const name = hiddenYTChannelName(identity.name);
+        return ytHiddenChannels.some(entry => {
+            if (identity.paths.some(path => entry.paths.includes(path))) return true;
+            // A real, different channel identifier takes precedence over matching display names.
+            // Only use name fallback when one side has no channel URL/ID at all.
+            return (!identity.paths.length || !entry.paths.length) && !!name && name === hiddenYTChannelName(entry.name);
+        });
+    }
+
+    function hiddenYTChannelCardRoot(node) {
+        if (!node?.closest) return null;
+        // Comments and posts may contain a video belonging to somebody else. Prefer the
+        // innermost actual renderer, but collapse a complete rich-grid item for its video.
+        const card = node.closest(ytChannelCardSelector);
+        if (!card) return null;
+        if (card.matches(ytChannelExtraCardSelector) && !card.matches('ytd-miniplayer')) return card;
+        if (card.matches('.ytLockupViewModelWrapper, .ytLockupViewModelHost, yt-lockup-view-model, ytm-lockup-view-model, ytd-rich-grid-media, ytd-rich-grid-slim-media')) {
+            return card.closest('ytd-rich-item-renderer, ytm-rich-item-renderer, ytd-video-renderer, ytd-grid-video-renderer, ytd-compact-video-renderer') ||
+                card.closest('yt-lockup-view-model, ytm-lockup-view-model') || card;
+        }
+        return card;
+    }
+
+    function hiddenYTChannelIdentity(root) {
+        const paths = new Set();
+        let name = '';
+        const addPath = value => { const path = hiddenYTChannelPath(value); if (path) paths.add(path); };
+        const addName = value => {
+            const text = typeof value === 'string' ? value : value?.simpleText || value?.content || value?.runs?.map(run => run.text || '').join('') || '';
+            if (!name && typeof text === 'string' && text.trim()) name = text.trim();
+        };
+        const addEndpoint = endpoint => {
+            if (!endpoint) return;
+            const browse = endpoint.browseEndpoint || endpoint;
+            if (/^UC[A-Za-z0-9_-]{22}$/.test(browse.browseId || '')) addPath('/channel/' + browse.browseId);
+            addPath(browse.canonicalBaseUrl);
+            addPath(endpoint.commandMetadata?.webCommandMetadata?.url);
+        };
+        const addByline = byline => {
+            if (!byline) return;
+            addName(byline);
+            (byline.runs || []).forEach(run => addEndpoint(run.navigationEndpoint));
+            (byline.commandRuns || []).forEach(run => addEndpoint(run.onTap?.innertubeCommand || run.navigationEndpoint));
+        };
+        if (!root) return { paths: [], name: '' };
+        try {
+            const isChannelCard = root.matches('ytd-channel-renderer, ytm-channel-renderer, ytd-grid-channel-renderer, ytd-guide-entry-renderer, ytd-mini-guide-entry-renderer, ytm-guide-entry-renderer, ytm-channel-list-item-renderer');
+            const isComment = root.matches('ytd-comment-view-model, ytd-comment-renderer, ytm-comment-renderer');
+            const isOwner = root.matches(ytChannelOwnerSelector + ', ' + ytChannelHeaderSelector);
+            const belongs = node => {
+                const card = hiddenYTChannelCardRoot(node);
+                return isOwner ? !card : card === root;
+            };
+            const dataNodes = [root, ...root.querySelectorAll('yt-lockup-view-model, ytm-lockup-view-model, ytd-rich-grid-media, ytd-rich-grid-slim-media, ytd-channel-name')].filter(belongs);
+            for (const node of dataNodes) {
+                const rawData = node.data || node.__data?.data;
+                if (!rawData || typeof rawData !== 'object') continue;
+                const data = rawData.lockupViewModel || rawData.videoRenderer || rawData.gridVideoRenderer || rawData.channelRenderer || rawData;
+                addByline(data.ownerText || data.longBylineText || data.shortBylineText || data.authorText || data.channelName);
+                addEndpoint(data.channelNavigationEndpoint || data.authorEndpoint || data.ownerEndpoint);
+                if (typeof data.channelId === 'string') addPath('/channel/' + data.channelId);
+                if (isChannelCard || isOwner) {
+                    addEndpoint(data.navigationEndpoint);
+                    addName(data.title);
+                }
+                const metadata = data.metadata?.lockupMetadataViewModel || data.lockupMetadataViewModel || data;
+                const rows = metadata.metadata?.contentMetadataViewModel?.metadataRows || metadata.contentMetadataViewModel?.metadataRows;
+                // Modern lockups normally put the channel in the first metadata row, with
+                // view count / upload age on the next row. Require a channel endpoint or
+                // a non-statistics first row before trusting plain text.
+                const parts = rows?.[0]?.metadataParts;
+                if (Array.isArray(parts)) {
+                    const part = parts[0]?.text;
+                    if (part && !/^(?:\d|no views|ei katselukertoja|streamed|live|suora lähetys)/i.test(String(part.content || '').trim())) addByline(part);
+                }
+            }
+            const authorLinks = [...root.querySelectorAll(ytChannelAuthorSelector)].filter(belongs);
+            // Explicit author links first; generic avatar/metadata links may have no text.
+            for (const link of authorLinks) {
+                const path = hiddenYTChannelPath(link.getAttribute('href'));
+                if (!path) continue;
+                addPath(path);
+                addName(link.textContent || link.getAttribute('title') || (isChannelCard ? link.getAttribute('aria-label') : ''));
+            }
+            if (isChannelCard || isOwner || (!paths.size && root.matches('ytm-video-with-context-renderer, ytm-compact-video-renderer, ytm-video-renderer'))) {
+                for (const link of root.querySelectorAll('a[href]')) {
+                    if (!belongs(link)) continue;
+                    const path = hiddenYTChannelPath(link.getAttribute('href'));
+                    if (!path) continue;
+                    if (paths.size && !paths.has(path)) continue;
+                    addPath(path);
+                    addName(link.textContent || link.getAttribute('title'));
+                }
+            }
+            if (!name) {
+                const byline = [...root.querySelectorAll(isComment ? '#author-text' : 'ytd-channel-name #text, #channel-name #text, #channel-name, #byline, #author-text, ytm-channel-name, .media-item-byline, .compact-media-item-byline, .ytContentMetadataViewModelMetadataRow, .yt-content-metadata-view-model__metadata-row')].find(belongs);
+                const part = byline?.querySelector('.ytContentMetadataViewModelMetadataText, .yt-core-attributed-string, yt-formatted-string, span[role="text"]') || byline;
+                const value = part?.textContent?.trim() || '';
+                if (value && !/^(?:\d|no views|ei katselukertoja|streamed|live|suora lähetys)/i.test(value)) addName(value);
+            }
+        } catch (e) {}
+        return { paths: [...paths], name };
+    }
+
+    function markHiddenYTChannelCard(root) {
+        if (!root) return;
+        const hidden = ytHiddenChannels.length > 0 && hiddenYTChannelMatches(hiddenYTChannelIdentity(root));
+        if (isYTSearchResultsPage() && root.closest('ytd-search, ytm-search') && root.matches(ytVideoCardSelector)) {
+            const target = getYTMemberCardRoot(getVideoCardHideTarget(root));
+            if (target) {
+                // The original classifier owns search-video visibility, including restoration.
+                // Do not separately collapse a nested lockup or change the native continuation.
+                if (root !== target && root.hasAttribute(ytHiddenChannelMarker)) root.removeAttribute(ytHiddenChannelMarker);
+                if (hidden || target.hasAttribute(ytHiddenChannelMarker)) classifyVideoCardTargets([target]);
+                return;
+            }
+        }
+        if (hidden) {
+            if (!root.hasAttribute(ytHiddenChannelMarker)) root.setAttribute(ytHiddenChannelMarker, '1');
+        } else if (root.hasAttribute(ytHiddenChannelMarker)) {
+            root.removeAttribute(ytHiddenChannelMarker);
+        }
+    }
+
+    // Channel-specific shelves have their own heading and expansion controls. Hide the
+    // outer renderer, not merely its video cards; leave mixed recommendation shelves alone.
+    function markHiddenYTChannelShelf(shelf) {
+        if (!shelf) return;
+        let hidden = false;
+        if (ytHiddenChannels.length) {
+            const heading = [...shelf.querySelectorAll('#title, h2, .shelf-title, .ytShelfHeaderViewModelTitle, .ytGridShelfViewModelTitle')].find(node =>
+                node.closest(ytChannelShelfSelector) === shelf && !hiddenYTChannelCardRoot(node));
+            const match = heading?.textContent?.trim().match(/^(?:Uutta kanavalta|Lisää kanavalta|Uusimmat kanavalta|New from|Latest from|More from|Recent uploads from|Uploads from)\s+(.+)$/i);
+            if (match) {
+                const name = match[1].trim();
+                const headerPaths = [...(heading.closest('h2, #title-container, .shelf-header') || heading).querySelectorAll('a[href]')]
+                    .filter(node => node.closest(ytChannelShelfSelector) === shelf && !hiddenYTChannelCardRoot(node))
+                    .map(node => hiddenYTChannelPath(node.getAttribute('href'))).filter(Boolean);
+                if (headerPaths.length) {
+                    hidden = hiddenYTChannelMatches({ paths: headerPaths, name });
+                } else {
+                    const cards = new Set();
+                    shelf.querySelectorAll(ytVideoCardSelector).forEach(node => {
+                        const card = hiddenYTChannelCardRoot(node);
+                        if (card && card.closest(ytChannelShelfSelector) === shelf) cards.add(card);
+                    });
+                    const identities = [...cards].map(hiddenYTChannelIdentity);
+                    const authors = identities.filter(identity => hiddenYTChannelName(identity.name) === hiddenYTChannelName(name));
+                    // Prefer real channel identifiers over display-name matches. Do not
+                    // collapse a shelf if its identifiable videos contradict its heading.
+                    const identified = identities.filter(identity => identity.paths.length || identity.name);
+                    if (identified.length) {
+                        hidden = authors.length > 0 && authors.some(hiddenYTChannelMatches) && identified.every(hiddenYTChannelMatches);
+                    } else {
+                        hidden = hiddenYTChannelMatches({ paths: [], name });
+                    }
+                }
+            }
+        }
+        if (hidden) {
+            if (!shelf.hasAttribute(ytHiddenChannelShelfMarker)) shelf.setAttribute(ytHiddenChannelShelfMarker, '1');
+        } else if (shelf.hasAttribute(ytHiddenChannelShelfMarker)) {
+            shelf.removeAttribute(ytHiddenChannelShelfMarker);
+        }
+    }
+
+    function enforceHiddenYTChannelPage() {
+        if (!ytHiddenChannels.length || ytChannelNavigating || isRedirecting) return;
+        try {
+            const path = hiddenYTChannelPath(location.pathname);
+            let blocked = !!path && hiddenYTChannelMatches({ paths: [path], name: '' });
+            if (!blocked && path && !ytChannelNavigating) {
+                const canonical = hiddenYTChannelPath(document.querySelector('link[rel="canonical"]')?.href);
+                const channelId = document.querySelector('meta[itemprop="channelId"]')?.content;
+                if (canonical === path && /^UC[A-Za-z0-9_-]{22}$/.test(channelId || '')) {
+                    blocked = hiddenYTChannelMatches({ paths: [path, '/channel/' + channelId], name: '' });
+                }
+            }
+            if (!blocked && location.pathname === '/watch') {
+                const videoId = new URLSearchParams(location.search).get('v');
+                const player = document.getElementById('movie_player');
+                const data = player?.getVideoData?.();
+                if (videoId && data?.video_id === videoId && data.channel_id) {
+                    blocked = hiddenYTChannelMatches({ paths: ['/channel/' + data.channel_id], name: data.author || '' });
+                }
+                const watch = document.querySelector('ytd-watch-flexy[video-id]');
+                if (!blocked && videoId && (!data?.video_id || data.video_id === videoId) && (!watch || watch.getAttribute('video-id') === videoId)) {
+                    const owner = document.querySelector(ytChannelOwnerSelector);
+                    if (owner) blocked = hiddenYTChannelMatches(hiddenYTChannelIdentity(owner));
+                }
+            }
+            if (blocked) {
+                isRedirecting = true;
+                document.querySelectorAll('video').forEach(video => { try { video.pause(); } catch (e) {} });
+                devLog('Hidden channel opened directly; returning to YouTube home.');
+                location.replace(location.origin + '/');
+            }
+        } catch (e) {}
+    }
+
+    function scanHiddenYTChannels() {
+        if (!ytHiddenChannels.length && !document.querySelector('[' + ytHiddenChannelMarker + '], [' + ytHiddenChannelShelfMarker + ']')) return;
+        const roots = new Set();
+        document.querySelectorAll(ytChannelCardSelector + ', [' + ytHiddenChannelMarker + ']').forEach(node => roots.add(hiddenYTChannelCardRoot(node) || node));
+        roots.forEach(markHiddenYTChannelCard);
+        document.querySelectorAll(ytChannelShelfSelector + ', [' + ytHiddenChannelShelfMarker + ']').forEach(markHiddenYTChannelShelf);
+        enforceHiddenYTChannelPage();
+    }
+
+    function scanChangedHiddenYTChannels(mutations) {
+        if (!ytHiddenChannels.length) return;
+        const roots = new Set();
+        const shelves = new Set();
+        const add = node => {
+            if (!node || node.nodeType !== 1) return;
+            const card = hiddenYTChannelCardRoot(node);
+            if (card) roots.add(card);
+            const shelf = node.closest(ytChannelShelfSelector);
+            if (shelf) shelves.add(shelf);
+        };
+        for (const mutation of mutations) {
+            add(mutation.target.nodeType === 1 ? mutation.target : mutation.target.parentElement);
+            for (const node of mutation.addedNodes) {
+                if (node.nodeType !== 1) continue;
+                add(node);
+                node.querySelectorAll(ytChannelCardSelector).forEach(add);
+                node.querySelectorAll(ytChannelShelfSelector).forEach(shelf => shelves.add(shelf));
+            }
+        }
+        roots.forEach(markHiddenYTChannelCard);
+        shelves.forEach(markHiddenYTChannelShelf);
+        enforceHiddenYTChannelPage();
+    }
+
+    function clearHiddenYTChannelMenu() {
+        ytChannelMenuContext = null;
+        document.querySelectorAll('[' + ytHiddenChannelMenuMarker + ']').forEach(item => item.remove());
+    }
+
+    function captureHiddenYTChannelMenu(event) {
+        const node = event.target instanceof Element ? event.target : event.target?.parentElement;
+        if (!node || node.closest('[' + ytHiddenChannelMenuMarker + ']')) return;
+        const trigger = node.closest('button, [role="button"], tp-yt-paper-icon-button');
+        if (!trigger) { clearHiddenYTChannelMenu(); return; }
+        const label = (trigger.getAttribute('aria-label') || '') + ' ' + (trigger.getAttribute('title') || '');
+        const menu = trigger.closest('ytd-menu-renderer, yt-menu-view-model, yt-contextual-menu-button, yt-contextual-menu-button-view-model, yt-menu-button-view-model, ytm-menu-renderer, ytm-menu-button-renderer, .menu-button, .ytLockupMetadataViewModelMenuButton, #menu, #menu-button');
+        if (!menu && !/more (?:actions|options)|lisää (?:toimintoja|vaihtoehtoja)|toimintovalikko|^\s*valikko\s*$/i.test(label)) {
+            clearHiddenYTChannelMenu();
+            return;
+        }
+        let root = hiddenYTChannelCardRoot(trigger);
+        // The watch video's main actions menu is outside the owner renderer.
+        if (!root && trigger.closest('ytd-watch-metadata #actions, ytd-watch-metadata #top-level-buttons-computed, ytd-watch-metadata #menu, ytm-slim-video-action-bar-renderer, ytm-slim-video-action-bar-view-model, ytm-watch .slim-video-action-bar-actions')) root = document.querySelector(ytChannelOwnerSelector);
+        if (!root) root = trigger.closest(ytChannelHeaderSelector);
+        if (!root) { clearHiddenYTChannelMenu(); return; }
+        const identity = hiddenYTChannelIdentity(root);
+        if (root.matches(ytChannelHeaderSelector)) {
+            const path = hiddenYTChannelPath(location.pathname);
+            if (path && !identity.paths.includes(path)) identity.paths.push(path);
+        }
+        if (!ytChannelProfile || (!identity.paths.length && !identity.name)) { clearHiddenYTChannelMenu(); return; }
+        clearHiddenYTChannelMenu();
+        ytChannelMenuContext = { root, identity, trigger, url: location.href, profile: ytChannelProfile };
+        // A popup can be reused rather than inserted. Recheck after YouTube opens it.
+        addTimeout(updateHiddenYTChannelMenu, 40);
+        addTimeout(updateHiddenYTChannelMenu, 150);
+        addTimeout(updateHiddenYTChannelMenu, 350);
+        addTimeout(updateHiddenYTChannelMenu, 750);
+    }
+
+    function makeHiddenYTChannelMenuItem() {
+        // Use the supplied modern menu's exact visual class structure. Plain elements
+        // avoid initializing a second YouTube controller or cloning its native commands.
+        const item = document.createElement('div');
+        item.className = 'ytListItemViewModelHost';
+        item.setAttribute('role', 'presentation');
+        item.setAttribute(ytHiddenChannelMenuMarker, '1');
+        const layout = document.createElement('div');
+        layout.className = 'ytListItemViewModelLayoutWrapper ytListItemViewModelContainer ytListItemViewModelCompact ytListItemViewModelTappable ytListItemViewModelInPopup ytListItemViewModelNoTrailingText';
+        const main = document.createElement('div');
+        main.className = 'ytListItemViewModelMainContainer';
+        const leading = document.createElement('div');
+        leading.className = 'ytListItemViewModelImageContainer ytListItemViewModelLeading';
+        leading.setAttribute('aria-hidden', 'true');
+        const wrapper = document.createElement('span');
+        wrapper.className = 'ytIconWrapperHost ytListItemViewModelAccessory ytListItemViewModelImage';
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('width', '24'); svg.setAttribute('height', '24'); svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('fill', 'none'); svg.setAttribute('stroke', 'currentColor'); svg.setAttribute('stroke-width', '1.8');
+        svg.setAttribute('stroke-linecap', 'round'); svg.setAttribute('stroke-linejoin', 'round');
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', 'M3 3l18 18M10.6 10.7a2 2 0 0 0 2.7 2.7M9.9 5.2A10.7 10.7 0 0 1 12 5c6 0 10 7 10 7a15 15 0 0 1-3 3.7M6.3 6.3C3.6 8.3 2 12 2 12s4 7 10 7a10.7 10.7 0 0 0 4.1-.9');
+        svg.appendChild(path); wrapper.appendChild(svg); leading.appendChild(wrapper);
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'ytButtonOrAnchorHost ytButtonOrAnchorButton ytListItemViewModelButtonOrAnchor ytListItemViewModelTextWrapper';
+        button.setAttribute('role', 'menuitem');
+        const titleOuter = document.createElement('div');
+        const titleWrap = document.createElement('div');
+        titleWrap.className = 'ytListItemViewModelTitleWrapper';
+        const title = document.createElement('span');
+        title.className = 'ytAttributedStringHost ytListItemViewModelTitle ytAttributedStringWhiteSpacePreWrap';
+        title.setAttribute('role', 'text');
+        title.textContent = ytHiddenChannelLabel;
+        titleWrap.appendChild(title); titleOuter.appendChild(titleWrap); button.appendChild(titleOuter);
+        main.append(leading, button); layout.appendChild(main); item.appendChild(layout);
+        return item;
+    }
+
+    function updateHiddenYTChannelMenu() {
+        const context = ytChannelMenuContext;
+        if (!context || !context.root.isConnected || context.url !== location.href) return;
+        const rows = [...document.querySelectorAll('yt-list-item-view-model, ytd-menu-service-item-renderer, ytd-menu-navigation-item-renderer, ytm-menu-service-item-renderer, ytm-menu-navigation-item-renderer, ytm-menu-item')].filter(row => {
+            return row.getClientRects().length && getComputedStyle(row).visibility !== 'hidden' && row.closest('ytd-popup-container, tp-yt-iron-dropdown, yt-sheet-view-model, yt-contextual-sheet-layout, [role="menu"], ytd-menu-popup-renderer, ytm-menu-popup-renderer, ytm-bottom-sheet-renderer, ytm-menu, .bottom-sheet, [role="dialog"]');
+        });
+        const preferred = rows.find(row => /^(?:älä suosittele kanavaa|don.t recommend channel)$/i.test(row.textContent.trim()));
+        const anchor = preferred || rows.find(row => /^(?:jaa|share|en ole kiinnostunut|not interested|tee ilmoitus|report|tallenna soittolistaan|save to playlist)$/i.test(row.textContent.trim())) || rows[rows.length - 1];
+        if (!anchor || !anchor.parentElement) return;
+        document.querySelectorAll('[' + ytHiddenChannelMenuMarker + ']').forEach(item => { if (item.parentElement !== anchor.parentElement) item.remove(); });
+        let item = anchor.parentElement.querySelector(':scope > [' + ytHiddenChannelMenuMarker + ']');
+        if (!item) {
+            item = makeHiddenYTChannelMenuItem();
+            if (!anchor.matches('yt-list-item-view-model')) item.classList.add('ytclean-legacy-channel-menu');
+            anchor.insertAdjacentElement('afterend', item);
+        }
+        item.ytcleanChannelContext = context;
+    }
+
+    async function clickHiddenYTChannelMenu(event) {
+        const item = event.target?.closest?.('[' + ytHiddenChannelMenuMarker + ']');
+        if (!item) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const context = item.ytcleanChannelContext;
+        if (!context || context !== ytChannelMenuContext || context.url !== location.href || !context.root.isConnected) return;
+        const fresh = hiddenYTChannelIdentity(context.root);
+        // Do not block a different channel if YouTube recycled the originating card.
+        if (fresh.paths.length && context.identity.paths.length && !fresh.paths.some(path => context.identity.paths.includes(path))) return;
+        if (!fresh.paths.length && fresh.name && context.identity.name && hiddenYTChannelName(fresh.name) !== hiddenYTChannelName(context.identity.name)) return;
+        const identity = { paths: [...new Set([...context.identity.paths, ...fresh.paths])], name: fresh.name || context.identity.name };
+        if (!await saveHiddenYTChannel(identity, context.profile)) { window.alert('Kanavan piilottaminen epäonnistui.'); return; }
+        ytChannelMenuContext = null;
+        const dropdown = item.closest('tp-yt-iron-dropdown, tp-yt-paper-dialog');
+        try { dropdown?.close?.(); } catch (e) {}
+        item.remove();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+        document.body?.click();
+        scanHiddenYTChannels();
+        devLog('Channel hidden: ' + (identity.name || identity.paths[0]));
+    }
+
+    // Search diagnostics: collect layout measurements only, never titles, queries, accounts,
+    // tokens, or request bodies. No changes to scroll position, native loaders, or requests.
+    const ytChannelSearchSamples = [];
+    let ytChannelSearchDiagnosticTimer = null;
+    let ytChannelSearchDiagnosticRoute = '';
+
+    function getYTChannelSearchDiagnostic(blankOnly = false) {
+        const search = [...document.querySelectorAll('ytd-search, ytm-search')].find(node => node.getClientRects().length);
+        if (!search) return null;
+        const scroller = document.scrollingElement || document.documentElement;
+        const h = window.innerHeight;
+        const describe = node => {
+            const rect = node.getBoundingClientRect();
+            const css = getComputedStyle(node);
+            return { tag: node.localName, id: node.id || '', top: Math.round(rect.top), bottom: Math.round(rect.bottom), height: Math.round(rect.height), scrollHeight: node.scrollHeight, display: css.display, visibility: css.visibility, opacity: css.opacity, contentVisibility: css.contentVisibility, intrinsicSize: css.containIntrinsicSize, minHeight: css.minHeight };
+        };
+        const cards = new Set();
+        search.querySelectorAll(ytChannelCardSelector).forEach(node => {
+            const card = hiddenYTChannelCardRoot(node);
+            if (card && search.contains(card) && !hiddenYTChannelCardRoot(card.parentElement)) cards.add(card);
+        });
+        const counts = { total: cards.size, channelHidden: 0, keywordOrBadgeHidden: 0, pending: 0, otherHidden: 0, visible: 0, visibleInViewport: 0 };
+        const pending = [], largeBoxes = [], loaders = [];
+        let lastVisibleBottom = null;
+        for (const card of cards) {
+            const box = describe(card);
+            if (card.closest('[' + ytHiddenChannelMarker + '], [' + ytHiddenChannelShelfMarker + ']')) counts.channelHidden++;
+            else if (card.matches('.ytclean-card-banned, [data-ytcleaner-banned-card="1"]')) counts.keywordOrBadgeHidden++;
+            else if (box.height > 0 && (box.visibility === 'hidden' || Number(box.opacity) === 0)) {
+                counts.pending++;
+                if (pending.length < 8) pending.push(box);
+            } else if (box.height > 0 && box.display !== 'none') {
+                counts.visible++;
+                lastVisibleBottom = Math.max(lastVisibleBottom ?? box.bottom, box.bottom);
+                if (box.bottom > 0 && box.top < h) {
+                    counts.visibleInViewport++;
+                    if (blankOnly) return null;
+                }
+            } else counts.otherHidden++;
+        }
+        for (const node of search.querySelectorAll('ytd-continuation-item-renderer, ytm-continuation-item-renderer, continuation-item-view-model, ytd-continuation-item-renderer tp-yt-paper-spinner, tp-yt-paper-spinner, yt-loading-spinner, ytm-spinner, [role="progressbar"]')) {
+            if (loaders.length < 20) loaders.push(describe(node));
+        }
+        const candidates = new Set([search, ...search.querySelectorAll('ytd-section-list-renderer, ytm-section-list-renderer, ytd-item-section-renderer, ytm-item-section-renderer, ytd-shelf-renderer, ytm-shelf-renderer, #contents, #items, #primary, #container, #dismissible')]);
+        for (const node of candidates) {
+            const rect = node.getBoundingClientRect();
+            if (rect.height >= h / 2 && rect.bottom > 0 && rect.top < h) largeBoxes.push(describe(node));
+        }
+        largeBoxes.sort((a, b) => b.height - a.height);
+        // Resource timing only reports requests visible to this document. It can be
+        // incomplete; do not treat zero entries as proof that no requests occurred.
+        const nativeRequests = performance.getEntriesByType('resource').filter(entry => {
+            try { return /\/youtubei\/v1\/search$/.test(new URL(entry.name).pathname); } catch (e) { return false; }
+        });
+        const searchRequests = { observed: nativeRequests.length, recent: nativeRequests.slice(-8).map(entry => ({ endMs: Math.round(entry.responseEnd), durationMs: Math.round(entry.duration), status: entry.responseStatus || null })) };
+        return { searchRequests, time: new Date().toISOString(), viewport: h, scrollTop: Math.round(scroller.scrollTop), scrollHeight: scroller.scrollHeight, lastVisibleBottom, counts, pending, loaders, largeBoxes: largeBoxes.slice(0, 15) };
+    }
+
+    function scheduleYTChannelSearchDiagnostic() {
+        if (!isYTSearchResultsPage() || !ytHiddenChannels.length || ytChannelSearchDiagnosticTimer !== null) return;
+        ytChannelSearchDiagnosticTimer = addTimeout(() => {
+            ytChannelSearchDiagnosticTimer = null;
+            if (!isYTSearchResultsPage() || document.hidden) return;
+            if (ytChannelSearchDiagnosticRoute !== location.href) {
+                ytChannelSearchDiagnosticRoute = location.href;
+                ytChannelSearchSamples.length = 0;
+            }
+            // Avoid measuring every scroll event. Retain at most twelve blank-area samples.
+            const snapshot = getYTChannelSearchDiagnostic(true);
+            if (!snapshot || snapshot.scrollTop < 100 || snapshot.counts.visibleInViewport) return;
+            ytChannelSearchSamples.push(snapshot);
+            if (ytChannelSearchSamples.length > 12) ytChannelSearchSamples.shift();
+        }, 400);
+    }
+
+    function showYTChannelSearchDiagnostic(event) {
+        if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey || event.code !== 'KeyY' || !isYTSearchResultsPage()) return;
+        event.preventDefault();
+        const snapshot = getYTChannelSearchDiagnostic();
+        if (!snapshot) return;
+        const report = JSON.stringify({ current: snapshot, recentBlankAreas: ytChannelSearchDiagnosticRoute === location.href ? ytChannelSearchSamples : [] }, null, 2);
+        console.log('[YOUTUBE.JS] SEARCH LAYOUT REPORT\n' + report);
+        const old = document.getElementById('ytclean-search-layout-report');
+        if (old) old.remove();
+        const dialog = document.createElement('dialog');
+        dialog.id = 'ytclean-search-layout-report';
+        dialog.style.cssText = 'width:min(720px,90vw);max-height:85vh;padding:16px;border:1px solid #888;border-radius:12px;background:var(--yt-spec-base-background,#fff);color:var(--yt-spec-text-primary,#111);z-index:2147483647;';
+        const heading = document.createElement('h2');
+        heading.textContent = 'YTClean — Search layout report';
+        const area = document.createElement('textarea');
+        area.readOnly = true;
+        area.value = report;
+        area.style.cssText = 'box-sizing:border-box;width:100%;height:48vh;font:12px monospace;';
+        const close = document.createElement('button');
+        close.type = 'button'; close.textContent = 'Close';
+        close.addEventListener('click', () => dialog.close());
+        dialog.addEventListener('close', () => dialog.remove(), { once: true });
+        dialog.append(heading, area, close);
+        document.body.append(dialog);
+        try { dialog.showModal(); area.focus(); area.select(); } catch (e) { dialog.remove(); }
+    }
+
+    function initializeHiddenYTChannels() {
+        void refreshHiddenYTChannels();
+        ytHiddenChannelEarlyObserver = trackObserver(new MutationObserver(mutations => {
+            scanChangedHiddenYTChannels(mutations);
+            if (ytChannelMenuContext && mutations.some(m => m.type === 'childList' && m.addedNodes.length)) updateHiddenYTChannelMenu();
+        }));
+        ytHiddenChannelEarlyObserver.observe(document, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['href', 'video-id'] });
+        onEvent(document, 'click', clickHiddenYTChannelMenu, true);
+        onEvent(document, 'click', captureHiddenYTChannelMenu, true);
+        onEvent(document, 'keydown', event => { if (event.key === 'Escape') clearHiddenYTChannelMenu(); }, true);
+        onEvent(window, 'scroll', scheduleYTChannelSearchDiagnostic, { passive: true });
+        onEvent(document, 'keydown', showYTChannelSearchDiagnostic, true);
+        if (ytChannelAPI?.storage?.onChanged) {
+            const changed = (changes, area) => {
+                if (area !== 'local' || !changes['enhancer.youtube.channels.v1']) return;
+                const state = changes['enhancer.youtube.channels.v1'].newValue;
+                if (!state?.profiles?.[state.profile]) return;
+                const profileChanged = ytChannelProfile !== state.profile;
+                const next = state.profiles[state.profile].entries;
+                if (!profileChanged && JSON.stringify(ytHiddenChannels) === JSON.stringify(next)) return;
+                ++ytChannelRevision;
+                ytChannelProfile = state.profile;
+                ytHiddenChannels = next;
+                if (profileChanged) clearHiddenYTChannelMenu();
+                scanHiddenYTChannels();
+            };
+            ytChannelAPI.storage.onChanged.addListener(changed);
+            __ytEventCleanups.add(() => ytChannelAPI.storage.onChanged.removeListener(changed));
+        }
+        onEvent(document, 'visibilitychange', () => { if (!document.hidden) void refreshHiddenYTChannels('refresh'); });
+        onEvent(window, 'online', () => void refreshHiddenYTChannels('refresh'));
+        // Keep mobile tabs current even when background alarms are suspended.
+        onEvent(window, 'yt-navigate-start', () => {
+            ytChannelNavigating = true;
+            ytChannelMenuContext = null;
+            document.querySelectorAll('[' + ytHiddenChannelMenuMarker + ']').forEach(item => item.remove());
+        });
+        onEvent(window, 'yt-navigate-finish', () => {
+            ytChannelNavigating = false;
+            scanHiddenYTChannels();
+            void refreshHiddenYTChannels('refresh');
+        });
+        scanHiddenYTChannels();
+    }
+
     function injectYTCardHideCSS() {
         try {
             if (document.documentElement.querySelector('style[data-ytclean-card-hide-css]')) return;
@@ -885,6 +1472,11 @@
             style.type = 'text/css';
             style.setAttribute('data-ytclean-card-hide-css', '');
             style.textContent = `
+                [data-ytclean-hidden-channel="1"],
+                [data-ytclean-hidden-channel-shelf="1"] {
+                    display: none !important;
+                }
+
                 .ytclean-card-banned,
                 [data-ytcleaner-banned-card="1"] {
                     display: none !important;
@@ -898,6 +1490,27 @@
                     padding: 0 !important;
                     overflow: hidden !important;
                     content-visibility: hidden !important;
+                }
+
+                /* Filtered search results must not retain YouTube's native reserved section
+                   height (observed min-height: 7000px). Keep the section, its actual content
+                   and the continuation loader; only release the minimum-height floor.
+                   Scope to search pages containing an actual channel exclusion so ordinary
+                   search results, watch pages and unhidden channels are unaffected. */
+                ytd-search:has([data-ytclean-hidden-channel="1"], [data-ytclean-hidden-channel-shelf="1"]) ytd-item-section-renderer,
+                ytm-search:has([data-ytclean-hidden-channel="1"], [data-ytclean-hidden-channel-shelf="1"]) ytm-item-section-renderer {
+                    min-height: 0 !important;
+                }
+
+                [data-ytclean-hide-channel-menu] { cursor: pointer; }
+                [data-ytclean-hide-channel-menu] button { cursor: pointer; }
+                [data-ytclean-hide-channel-menu]:hover { background: var(--yt-spec-badge-chip-background, rgba(128, 128, 128, .15)); }
+                [data-ytclean-hide-channel-menu].ytclean-legacy-channel-menu .ytListItemViewModelMainContainer {
+                    display: flex; align-items: center; min-height: 36px; padding: 0 12px; gap: 16px;
+                }
+                [data-ytclean-hide-channel-menu].ytclean-legacy-channel-menu button {
+                    display: block; flex: 1; text-align: left; border: 0; background: transparent;
+                    color: var(--yt-spec-text-primary); font: inherit; padding: 0;
                 }
 
                 /* v35: YouTube watch/search nuisance nudge and Shorts chip cleanup. */
@@ -968,6 +1581,7 @@
         } catch (e) {}
     }
     injectYTCardHideCSS();
+    initializeHiddenYTChannels();
 
     function isYTSearchResultsPage() {
         try {
@@ -1656,6 +2270,20 @@
                 if (!target || seen.has(target)) return;
                 seen.add(target);
 
+                // Search-channel exclusions follow the same collapse/restore path as the original
+                // keyword filter, rather than a second visibility mechanism. Match the uploader,
+                // never a mere mention in the video title or description.
+                if (isYTSearchResultsPage() && target.closest('ytd-search, ytm-search')) {
+                    const authorRoot = hiddenYTChannelCardRoot(target) || target;
+                    if (ytHiddenChannels.length && hiddenYTChannelMatches(hiddenYTChannelIdentity(authorRoot))) {
+                        if (!target.hasAttribute(ytHiddenChannelMarker)) target.setAttribute(ytHiddenChannelMarker, '1');
+                        collapseBannedVideoCard(target);
+                        hiddenCount++;
+                        return;
+                    }
+                    if (target.hasAttribute(ytHiddenChannelMarker)) target.removeAttribute(ytHiddenChannelMarker);
+                }
+
                 // Badge exclusions apply even to otherwise whitelisted channels or previously
                 // approved cards. Hide the full rich-grid item to avoid gaps.
                 if (hasYTMembersOnlyBadge(target) || hasYTPromotionalBadge(target)) {
@@ -2190,6 +2818,7 @@
 
     // Periodic tasks with lifecycle tracking
     function scheduleMainIntervals() {
+        addInterval(() => { if (!document.hidden) { if (ytHiddenChannels.length) scanHiddenYTChannels(); void refreshHiddenYTChannels('refresh'); } }, 60000);
         // Mutations classify new/recycled cards before paint. Keep a slower full-document
         // reconciliation only as insurance for unusual Polymer updates that add no child nodes.
         addInterval(() => { if (!document.hidden) hideBannedVideoCards(); }, 1250);
@@ -2222,6 +2851,7 @@
     // Otherwise the popup/card MutationObserver misses the entire YouTube page.
     function initializeYTClean() {
         devLog('YouTube Enhancer initializing');
+        scanHiddenYTChannels();
 
         enforceSanity();
         enforceShortsRedirect();
