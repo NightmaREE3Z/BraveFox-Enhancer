@@ -1,7 +1,7 @@
 (function () {
     'use strict';
 
-    // google.js of BraveFox Enhancer v30.1.3
+    // google.js of BraveFox Enhancer v30.3.2
 
     // === CHROME WEB STORE: OWN RULES (independent of Google Search) ============
     // THIS is the only place to edit Web Store-specific ID and search-term bans.
@@ -1732,6 +1732,8 @@
     const GJ_CENTRAL_POLICY_CLASSIFY_TYPE = 'BRAVEFOX_CLASSIFY_CENTRAL_URLS';
     let GJ_centralPolicySnapshot = {
         allowedHosts: [],
+        supplementalAllowedHosts: [],
+        platformBlockedHosts: [],
         allowedPathRules: [],
         blockedSites: [],
         blockedTLDs: [],
@@ -2010,6 +2012,11 @@
             // Unlike Chrome, Firefox's hard-host floor outranks Trusted Sites.
             if ((snapshot.staticBlockedSites || []).some(rule => rule && href.includes(String(rule)))) return 'block';
             if (GJ_localFindHost(rawHost, GJ_localHosts.hard)) return 'block';
+            // Firefox platform denies are evaluated before any trusted exemption.
+            if ((snapshot.platformBlockedHosts || []).some(value => {
+                const domain = GJ_normalizeCentralPolicyHost(value);
+                return domain && (host === domain || host.endsWith(`.${domain}`));
+            })) return 'block';
             // A finite trusted exemption precedes the supplemental hosts layer.
             const allowedHosts = snapshot.allowedHosts || [];
             if (allowedHosts.some(value => {
@@ -2033,7 +2040,11 @@
             });
             if (tldBlocked || GJ_localLinkRuleMatch(parsed, snapshot.blockedLinks) ||
                 GJ_localLinkRuleMatch(parsed, snapshot.blockedPaths)) return 'block';
-            if (!GJ_localHasScopedPathRule(parsed, snapshot.blockedPaths) &&
+            const supplementalExempt = (snapshot.supplementalAllowedHosts || []).some(value => {
+                const domain = GJ_normalizeCentralPolicyHost(value);
+                return domain && (host === domain || host.endsWith(`.${domain}`));
+            });
+            if (!supplementalExempt && !GJ_localHasScopedPathRule(parsed, snapshot.blockedPaths) &&
                 GJ_localFindHost(rawHost, GJ_localHosts.supplemental)) return 'block';
             return 'none';
         }
@@ -2422,6 +2433,8 @@
         const sorted = values => values.map(value => String(value)).sort();
         return JSON.stringify({
             allowedHosts: sorted(snapshot.allowedHosts),
+            supplementalAllowedHosts: sorted(snapshot.supplementalAllowedHosts || []),
+            platformBlockedHosts: sorted(snapshot.platformBlockedHosts || []),
             allowedPathRules: snapshot.allowedPathRules.map(rule =>
                 JSON.stringify([String(rule?.host || ''), String(rule?.pathPrefix || '')])).sort(),
             blockedSites: sorted(snapshot.blockedSites),
@@ -2465,6 +2478,8 @@
             GJ_centralPolicySnapshotPendingRevalidation = false;
             const nextSnapshot = {
                 allowedHosts: Array.isArray(response.snapshot.allowedHosts) ? response.snapshot.allowedHosts.slice() : [],
+                supplementalAllowedHosts: Array.isArray(response.snapshot.supplementalAllowedHosts) ? response.snapshot.supplementalAllowedHosts.slice() : [],
+                platformBlockedHosts: Array.isArray(response.snapshot.platformBlockedHosts) ? response.snapshot.platformBlockedHosts.slice() : [],
                 allowedPathRules: Array.isArray(response.snapshot.allowedPathRules) ? response.snapshot.allowedPathRules.map(rule => ({ ...rule })) : [],
                 blockedSites: Array.isArray(response.snapshot.blockedSites) ? response.snapshot.blockedSites.slice() : [],
                 blockedTLDs: Array.isArray(response.snapshot.blockedTLDs) ? response.snapshot.blockedTLDs.slice() : [],
