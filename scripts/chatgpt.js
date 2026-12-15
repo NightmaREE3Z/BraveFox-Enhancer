@@ -442,8 +442,118 @@
     'gpt-5.6-terra', 'gpt-6-luna', 'gpt-6-sol', 'gpt-6.1-sol', 'gpt-6-astra'
   ]);
 
+  const quickModels = ['GPT-6', 'GPT-6 Sol', 'GPT-5.6'];
+  const quickRows = new WeakMap();
+  const modelPopup = '[role="menu"], [role="listbox"], [role="dialog"]';
+  let pendingQuickModel = null;
+
+  function modelRowTitle(row) {
+    return normalizeText(row.textContent).replace(/[‑–]/g, '-')
+      .split(/poistuu käytöstä|retires?\b|retiring\b|deprecated\b|will be retired/)[0].trim();
+  }
+
+  function selectQuickModel(trigger, name, button) {
+    if (pendingQuickModel || !trigger.isConnected) return;
+    const main = trigger.closest(modelPopup);
+    const previous = new Set(document.querySelectorAll(modelPopup));
+    const observer = new MutationObserver(findChoice);
+    let timer;
+    let openedPopup;
+    function finish() {
+      observer.disconnect();
+      document.removeEventListener?.('pointerdown', cancel, true);
+      document.removeEventListener?.('keydown', cancelOnKey, true);
+      clearTimeout(timer);
+      pendingQuickModel = null;
+    }
+    function findChoice() {
+      if (pendingQuickModel !== finish) return;
+      const controlled = document.getElementById(trigger.getAttribute('aria-controls') || '');
+      for (const popup of document.querySelectorAll(modelPopup)) {
+        if (popup === main && trigger.isConnected) continue;
+        if (popup.matches('[data-state="closed"], [hidden]')) continue;
+        const linked = controlled === popup || (trigger.id && popup.getAttribute('aria-labelledby') === trigger.id);
+        if (!linked && previous.has(popup) && popup !== main) continue;
+        const rows = Array.from(popup.querySelectorAll(MODEL_CHOICE_SELECTOR)).filter(row =>
+          !row.hasAttribute('data-bf-quick-model') && row.closest(modelPopup) === popup);
+        const titles = rows.map(modelRowTitle);
+        if (!linked && !titles.some(title => quickModels.some(model => normalizeText(model) === title))) continue;
+        openedPopup = popup;
+        popup.setAttribute('data-bf-legacy-popup', '');
+        const choice = rows[titles.indexOf(normalizeText(name))];
+        if (!choice || choice.matches(':disabled, [aria-disabled="true"], [data-disabled]')) continue;
+        finish();
+        choice.click();
+        return;
+      }
+    }
+    pendingQuickModel = finish;
+    observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true,
+      attributes: true, attributeFilter: ['aria-controls', 'data-state', 'disabled', 'aria-disabled'] });
+    timer = setTimeout(() => {
+      finish();
+      if (openedPopup?.isConnected) {
+        openedPopup.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+      }
+      if (button.isConnected) {
+        button.textContent = name + ' — ' + (document.documentElement.lang.startsWith('fi') ? 'Ei saatavilla' : 'Unavailable');
+        setTimeout(() => { button.textContent = name; }, 1800);
+      }
+    }, 1400);
+    const cancel = () => { if (pendingQuickModel === finish) finish(); };
+    document.addEventListener?.('pointerdown', cancel, true);
+    document.addEventListener?.('keydown', cancelOnKey, true);
+    function cancelOnKey(event) {
+      if (event.isTrusted) cancel();
+    }
+    trigger.click();
+    findChoice();
+    queueMicrotask(() => {
+      if (pendingQuickModel === finish && trigger.isConnected && trigger.getAttribute('aria-expanded') !== 'true') {
+        trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', bubbles: true, cancelable: true }));
+      }
+    });
+  }
+
+  function updateQuickModels(row) {
+    const existing = quickRows.get(row);
+    const older = /^(?:vanhemmat mallit|older models|legacy models)$/.test(normalizeText(row.textContent)) ||
+      /^(?:vanhemmat mallit|older models|legacy models)$/.test(normalizeText(row.getAttribute('aria-label')));
+    if (!older || !row.parentElement) {
+      if (existing) {
+        existing.forEach(button => button.remove());
+        quickRows.delete(row);
+        row.removeAttribute('data-bf-older-models');
+      }
+      return;
+    }
+    if (row.parentElement.closest('[role="menuitem"], [role="menuitemradio"], [role="option"]')) return;
+    row.setAttribute('data-bf-older-models', '');
+    if (existing && existing.every(button => button.parentElement === row.parentElement)) return;
+    existing?.forEach(button => button.remove());
+    const buttons = quickModels.map(name => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = row.className;
+      button.setAttribute('role', 'menuitem');
+      button.setAttribute('data-bf-quick-model', name);
+      button.textContent = name;
+      button.addEventListener('click', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        selectQuickModel(row, name, button);
+      });
+      row.before(button);
+      return button;
+    });
+    quickRows.set(row, buttons);
+  }
+
+  const MODEL_CHOICE_SELECTOR = '[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [role="radio"], [role="menu"] button, [role="listbox"] button, [data-testid^="model-switcher-gpt-"]';
+  const HIDDEN_MODEL_ATTR = 'data-bravefox-hidden-model';
+  const HIDDEN_MODEL_LABEL = /^(?:gpt[\s‑–-]*\d+(?:[.-]\d+)*[\s‑–-]*)?(?:luna|terra)(?:\b|(?=poistuu|retiring|retires|deprecated))/i;
+
   const MODELS_TO_REMOVE = new Set([
-    'gpt-5 instant',
     'gpt-5 thinking mini',
     'gpt-5 thinking',
     'o3',
@@ -930,47 +1040,11 @@
   let activeRetirementNoticeMenu = null;
 
 
-  // === Thinking-effort / model-tier edge lock ===================================
-  // ChatGPT can surface Instant on the minimum stop and Pro on the maximum stop
-  // in this slider family. BraveFox blocks those two edge tiers while leaving the
-  // interior choices, including normal Medium/High reasoning effort, untouched.
-  const THINKING_EFFORT_SLIDER_SELECTOR = '[role="slider"], input[type="range"]';
-  const THINKING_EFFORT_EXACT_CONTROL_SELECTOR = '[data-reasoning-slider="true"]';
-  const THINKING_EFFORT_EXACT_ROOT_SELECTOR = '[data-model-picker-power-slider]';
-  const THINKING_EFFORT_EXACT_STATE_SELECTOR = '[role="slider"][aria-valuemin="0"]:is([aria-valuemax="2"], [aria-valuemax="3"])';
-  const THINKING_EFFORT_POPUP_SELECTOR = [
-    '[role="dialog"]',
-    '[role="menu"]',
-    '[role="listbox"]',
-    '[data-radix-popper-content-wrapper]',
-    '[data-slot="popover-content"]',
-    '[data-state="open"]'
-  ].join(', ');
   const THINKING_EFFORT_INSTANT_LABELS = new Set(['välitön', 'valiton', 'instant']);
   const THINKING_EFFORT_MEDIUM_LABELS = new Set(['keskitaso', 'medium']);
   const THINKING_EFFORT_HIGH_LABELS = new Set(['korkea', 'high']);
   const THINKING_EFFORT_PRO_LABELS = new Set(['pro']);
-  const THINKING_EFFORT_CONTEXT_TERMS = [
-    'päättelypanostus', 'paattelypanostus', 'reasoning effort',
-    'ajatteluaika', 'thinking time', 'thinking effort'
-  ];
-  const THINKING_EFFORT_INSTANT_CUTOFF = 0.25;
-  const THINKING_EFFORT_PRO_CUTOFF = 0.75;
-  const THINKING_EFFORT_VISUAL_INSTANT_CUTOFF = 0.30;
-  let thinkingEffortVisualRepairing = false;
-  // A native-style two-stop track. ChatGPT still owns the actual model state.
-  // The original 0/1/2 slider stays mounted but cannot be reached by the user.
-  const BRAVEFOX_TWO_STOP_ATTR = 'data-bravefox-two-stop';
-  const BRAVEFOX_TWO_STOP_NATIVE_ATTR = 'data-bravefox-two-stop-native';
-  const BRAVEFOX_NATIVE_TWO_STOP_READY_ATTR = 'data-bravefox-native-two-stop-ready';
-  const BRAVEFOX_NATIVE_TWO_STOP_VIEWPORT_ATTR = 'data-bravefox-native-two-stop-viewport';
-  const BRAVEFOX_NATIVE_TWO_STOP_STEPS_ATTR = 'data-bravefox-native-two-stop-steps';
-  const BRAVEFOX_NATIVE_TWO_STOP_SELECTED_ATTR = 'data-bravefox-native-selected';
-  const BRAVEFOX_NATIVE_TWO_STOP_DRAG_ATTR = 'data-bravefox-native-dragging';
   const BRAVEFOX_WORK_BRANCH_HIDDEN_ATTR = 'data-bravefox-work-branch-hidden';
-  const braveFoxTwoStopSelections = new WeakMap();
-  const braveFoxTwoStopNativeHeadings = new WeakMap();
-
 
   // === Plugins vault ============================================================
   // The supplied + button uses this sprite fragment. A card showing that + is an
@@ -1100,13 +1174,6 @@
   const replayAllowedPluginButtons = new WeakSet();
   const userControlledAnalysisActivityKeys = new Set();
   const nativeBannerCloseReplayAllowedButtons = new WeakSet();
-  const thinkingEffortRepairing = new WeakSet();
-  const exactReasoningRepairing = new WeakSet();
-  let activeThinkingEffortSlider = null;
-  let activeThinkingEffortPointerId = null;
-  let activeExactReasoningControl = null;
-  let activeExactReasoningPointerId = null;
-  let exactReasoningObserver = null;
   let customBannerCloseMenuLastOpenAt = 0;
   const queuedMessageTimestampTurns = new WeakSet();
   const completedMessageTimestampTurns = new WeakSet();
@@ -1945,6 +2012,7 @@
 
   initializeBraveFoxDarkVariant();
   injectStyles();
+  filterModelChoices(document);
   ensureBraveFoxAppearanceCards(document);
   if (document.documentElement.classList.contains(SPACE_TABS_WAIT_CLASS)) {
     window.setTimeout(() => document.documentElement.classList.remove(SPACE_TABS_WAIT_CLASS), 4500);
@@ -1961,8 +2029,6 @@
   installConversationRestrictionReload();
   installInteractionGuards();
   document.addEventListener('keydown', handleHomeChatModeShortcut, true);
-  installThinkingEffortEdgeLock();
-  braveFoxEnhanceTwoStopControls(document);
   braveFoxHideWorkBranchItems(document);
   installEscapeHatchObserver();
   scheduleConversationSelectionFastRefresh();
@@ -2567,295 +2633,26 @@
         pointer-events: none !important;
       }
 
-      /* Restore the actual React-owned ChatGPT reasoning slider, not the
-       * earlier BraveFox replacement rail. Keep the native track invisible
-       * until its 0=Instant state has been advanced to 1=Medium. CSS is
-       * installed at document_start so even a fast PWA first paint is safe. */
-      [data-reasoning-slider="true"]:has(${THINKING_EFFORT_EXACT_STATE_SELECTOR}):not([${BRAVEFOX_NATIVE_TWO_STOP_READY_ATTR}="true"]) {
-        visibility: hidden !important;
-        pointer-events: none !important;
-      }
-      [${BRAVEFOX_TWO_STOP_NATIVE_ATTR}="true"] {
-        visibility: visible !important;
-        opacity: 1 !important;
-        pointer-events: auto !important;
-      }
-      [${BRAVEFOX_TWO_STOP_NATIVE_ATTR}="true"]:not([${BRAVEFOX_NATIVE_TWO_STOP_READY_ATTR}="true"]) {
-        visibility: hidden !important;
-        pointer-events: none !important;
-      }
-      /* Preserve ChatGPT's native pointer capture and React-owned values.
-       * Radix (and HTML range inputs) already inset a 28px thumb by 14px.
-       * Account for that native inset when moving Medium to the left edge and
-       * High to the right; Instant and optional Pro remain out of view. */
-      [${BRAVEFOX_NATIVE_TWO_STOP_VIEWPORT_ATTR}="true"] {
-        /* v29.8.2: clip the stretched native track into a proper pill.
-         * The extra 4px vertically preserves the 28px native thumb while
-         * rounding BOTH visible ends of Medium/High. Unlike overflow:hidden,
-         * this does not reduce the hit target or expose Instant/Pro. */
-        clip-path: inset(-4px 0 -4px 0 round 16px) !important;
-        border-radius: 999px !important;
-        min-width: 0 !important;
-      }
-      /* Round original track/range artwork as well, including Firefox
-       * Nightly's legacy HTML-range implementation. Never style other sliders. */
-      [${BRAVEFOX_TWO_STOP_NATIVE_ATTR}="true"] [data-model-picker-power-slider]
-      :is([data-slot="slider-track"], [data-slot="slider-range"], [data-radix-slider-track], [data-radix-slider-range]),
-      [${BRAVEFOX_TWO_STOP_NATIVE_ATTR}="true"] [data-model-picker-power-slider]
-      > [data-orientation="horizontal"] > [data-orientation="horizontal"] {
-        border-radius: 999px !important;
-      }
-      [${BRAVEFOX_TWO_STOP_NATIVE_ATTR}="true"]:is(input[type="range"])::-moz-range-track {
-        border-radius: 999px !important;
-      }
-      [${BRAVEFOX_TWO_STOP_NATIVE_ATTR}="true"]:is(input[type="range"])::-moz-range-progress {
-        border-radius: 999px !important;
-      }
-      [${BRAVEFOX_TWO_STOP_NATIVE_ATTR}="true"]:is(input[type="range"])::-webkit-slider-runnable-track {
-        border-radius: 999px !important;
-      }
-      /* The real Radix/HTML slider handles the gestures. Extending the root
-       * to the left (and, for four stops, to the right) moves its native
-       * Medium and High tick marks to the visible ends. Only those two marks
-       * are within the clipped viewport; there is no replacement thumb. */
-      [${BRAVEFOX_TWO_STOP_NATIVE_ATTR}="true"] [data-model-picker-power-slider] > [data-orientation="horizontal"] {
-        cursor: pointer !important;
-      }
-      [${BRAVEFOX_TWO_STOP_NATIVE_ATTR}="true"][${BRAVEFOX_NATIVE_TWO_STOP_STEPS_ATTR}="3"]
-      [data-model-picker-power-slider] > [data-orientation="horizontal"] {
-        position: relative !important;
-        width: calc(200% - 28px) !important;
-        max-width: none !important;
-        left: calc(-100% + 28px) !important;
-        touch-action: none !important;
-      }
-      [${BRAVEFOX_TWO_STOP_NATIVE_ATTR}="true"][${BRAVEFOX_NATIVE_TWO_STOP_STEPS_ATTR}="4"]
-      [data-model-picker-power-slider] > [data-orientation="horizontal"] {
-        position: relative !important;
-        width: calc(300% - 56px) !important;
-        max-width: none !important;
-        left: calc(-100% + 28px) !important;
-        touch-action: none !important;
-      }
-      /* Let ChatGPT retain direct, no-lag thumb dragging. Only keyboard- or
-       * state-driven jumps get a brief native-feeling glide when the browser
-       * exposes the thumb position as an inline left style. Respect reduced
-       * motion and never animate while the actual slider is pressed. */
-      @media (prefers-reduced-motion: no-preference) {
-        [${BRAVEFOX_TWO_STOP_NATIVE_ATTR}="true"] [data-model-picker-power-slider]
-        > [data-orientation="horizontal"] :is([role="slider"][style*="left"], [style*="left"]:has(> [role="slider"])) {
-          transition: left 130ms ease-out !important;
-        }
-        [${BRAVEFOX_TWO_STOP_NATIVE_ATTR}="true"][${BRAVEFOX_NATIVE_TWO_STOP_DRAG_ATTR}="true"]
-        [data-model-picker-power-slider] :is([role="slider"][style*="left"], [style*="left"]:has(> [role="slider"])) {
-          transition: none !important;
-        }
-      }
-      /* Radix's native filled-range segment starts at Instant, even though
-       * Instant is no longer visible. On Medium, that otherwise leaves a blue
-       * sliver to the left of the thumb. Hide only the FILL, not the track,
-       * thumb, stop indicators or any part of the native interaction surface. */
-      [${BRAVEFOX_TWO_STOP_NATIVE_ATTR}="true"][${BRAVEFOX_NATIVE_TWO_STOP_SELECTED_ATTR}="medium"]
-      [data-model-picker-power-slider] [data-slot="slider-range"],
-      [${BRAVEFOX_TWO_STOP_NATIVE_ATTR}="true"][${BRAVEFOX_NATIVE_TWO_STOP_SELECTED_ATTR}="medium"]
-      [data-model-picker-power-slider] [data-radix-slider-range],
-      [${BRAVEFOX_TWO_STOP_NATIVE_ATTR}="true"][${BRAVEFOX_NATIVE_TWO_STOP_SELECTED_ATTR}="medium"]
-      [data-model-picker-power-slider] > [data-orientation="horizontal"] > [data-orientation="horizontal"] > [data-orientation="horizontal"] {
-        opacity: 0 !important;
-      }
-      /* At High the original native blue range fills the entire visible rail;
-       * the hidden Instant->Medium half remains outside the clipped viewport. */
-      @media (prefers-reduced-motion: no-preference) {
-        [${BRAVEFOX_TWO_STOP_NATIVE_ATTR}="true"] [data-model-picker-power-slider]
-        :is([data-slot="slider-range"], [data-radix-slider-range]) {
-          transition: opacity 130ms ease-out !important;
-        }
-      }
-      /* Older Firefox Android still uses an actual range input on some
-       * layouts. Keep it native and crop its unused outer stop the same way. */
-      [${BRAVEFOX_TWO_STOP_NATIVE_ATTR}="true"][${BRAVEFOX_NATIVE_TWO_STOP_STEPS_ATTR}="3"]:is(input[type="range"], [data-bravefox-legacy-visual-track="true"]) {
-        width: calc(200% - 28px) !important;
-        max-width: none !important;
-        margin-left: calc(-100% + 28px) !important;
-        touch-action: none !important;
-      }
-      [${BRAVEFOX_TWO_STOP_NATIVE_ATTR}="true"][${BRAVEFOX_NATIVE_TWO_STOP_STEPS_ATTR}="4"]:is(input[type="range"], [data-bravefox-legacy-visual-track="true"]) {
-        width: calc(300% - 56px) !important;
-        max-width: none !important;
-        margin-left: calc(-100% + 28px) !important;
-        touch-action: none !important;
-      }
-      /* Old Firefox Nightly native HTML range: do not leave a filled sliver
-       * between the offscreen Instant stop and the visible Medium endpoint. */
-      [${BRAVEFOX_TWO_STOP_NATIVE_ATTR}="true"][${BRAVEFOX_NATIVE_TWO_STOP_SELECTED_ATTR}="medium"]:is(input[type="range"])::-moz-range-progress {
-        background: transparent !important;
-      }
-      [${BRAVEFOX_TWO_STOP_NATIVE_ATTR}="true"][${BRAVEFOX_NATIVE_TWO_STOP_SELECTED_ATTR}="medium"]:is(input[type="range"])::-webkit-slider-runnable-track {
-        background-image: none !important;
-      }
-      [data-bravefox-two-stop-host="true"] { position: relative !important; }
-      /* Lock only the identified reasoning popup, not every ChatGPT menu.
-       * ChatGPT can initially mount a narrow popover, then resize its wrapper
-       * after the first selection. Give this particular popup its final width
-       * from the first paint and clamp to the available mobile viewport. */
-      [data-bravefox-two-stop-popup="true"] {
-        box-sizing: border-box !important;
-        width: min(324px, calc(100vw - 20px)) !important;
-        min-width: 0 !important;
-        max-width: calc(100vw - 20px) !important;
-      }
-      /* A visually native two-stop track: only Medium/High, never Instant/Pro.
-       * Keep the original ChatGPT slider mounted invisibly as our state source.
-       * Center around the native holder even if that holder is narrow. */
-      [${BRAVEFOX_TWO_STOP_ATTR}="true"] {
+      [data-bf-older-models], [data-bf-legacy-popup], [${HIDDEN_MODEL_ATTR}] { display: none !important; }
+
+      button[data-bf-quick-model] {
         display: flex !important;
-        position: relative;
-        left: 50%;
-        transform: translateX(-50%);
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
+        flex-direction: row !important;
+        justify-content: flex-start !important;
+        align-items: center !important;
         box-sizing: border-box;
-        width: min(316px, calc(100vw - 32px));
-        min-width: 0;
-        max-width: none;
-        padding: 0 8px 2px;
+        width: 100%;
+        min-height: 36px;
+        padding-inline: 8px !important;
+        font-size: 14px;
+        font-weight: 500;
         color: inherit;
-        font: inherit;
-        user-select: none;
-        -webkit-user-select: none;
-      }
-      [${BRAVEFOX_TWO_STOP_ATTR}="true"] [data-bravefox-effort-heading] {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        width: 100%;
-        min-height: 18px;
-        margin: 0 0 2px;
-        color: var(--text-primary, #151515);
-        font-size: 14px;
-        font-weight: 600;
-        line-height: 20px;
-        text-align: center;
-        white-space: nowrap;
-      }
-      [${BRAVEFOX_TWO_STOP_ATTR}="true"] [data-bravefox-effort-rail] {
-        display: block;
-        position: relative;
-        box-sizing: border-box;
-        /* Always use the expanded ~300px rail; never sample an unfinished
-         * popup width. The surrounding 8px widget padding keeps it inset. */
-        width: 100%;
-        max-width: none;
-        height: 24px;
-        border-radius: 999px;
-        /* Medium: Classic Midnight Blue (RGB 25, 25, 112), fully opaque. */
-        background: rgba(25, 25, 112, 1.00);
-        border: 1px solid rgba(25, 25, 112, .16);
+        text-align: start !important;
         cursor: pointer;
-        outline: none;
-        touch-action: none;
-        -webkit-tap-highlight-color: transparent;
       }
-      [${BRAVEFOX_TWO_STOP_ATTR}="true"][data-bravefox-selected="high"] [data-bravefox-effort-rail] {
-        /* High: Electric Midnight Blue (RGB 32, 32, 176), fully opaque. */
-        background: rgba(32, 32, 176, 1.00);
+      button[data-bf-quick-model]:is(:hover, :focus-visible) {
+        background-color: rgba(128,128,128,.22) !important;
       }
-      /* The native heading stays clickable. Shift the visible model label to
-       * compensate for its trailing chevron and center it over the effort label. */
-      [data-bravefox-model-title="true"] {
-        transform: translateX(5px);
-      }
-      [${BRAVEFOX_TWO_STOP_ATTR}="true"] [data-bravefox-model-title-fallback] {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        width: 100%;
-        min-height: 18px;
-        margin: 0 0 1px;
-        transform: translateX(5px);
-        color: var(--text-primary, #151515);
-        font-size: 14px;
-        font-weight: 600;
-      }
-      [${BRAVEFOX_TWO_STOP_ATTR}="true"] [data-bravefox-model-title-fallback]::after {
-        /* The mockup uses a clean model label without a second chevron. */
-        content: none;
-        margin-left: 0;
-        font-size: 17px;
-        font-weight: 400;
-        color: var(--text-tertiary, #999);
-      }
-      /* The native heading remains a clickable button; only its small arrow art
-       * is suppressed to match the user's plain model-name mockup. */
-      [data-bravefox-model-heading-button="true"] [data-bravefox-model-chevron="true"],
-      [data-bravefox-model-heading-button="true"] svg {
-        display: none !important;
-      }
-      [${BRAVEFOX_TWO_STOP_ATTR}="true"] [data-bravefox-effort-fill] {
-        position: absolute;
-        inset: -1px auto -1px -1px;
-        width: 0;
-        border-radius: 999px;
-        background: rgba(32, 32, 176, 1.00);
-        transition: none;
-        pointer-events: none;
-      }
-      [${BRAVEFOX_TWO_STOP_ATTR}="true"][data-bravefox-selected="high"] [data-bravefox-effort-fill] { width: calc(100% + 2px); }
-      [${BRAVEFOX_TWO_STOP_ATTR}="true"] [data-bravefox-effort-stop] {
-        position: absolute;
-        top: 50%;
-        width: 4px;
-        height: 4px;
-        border-radius: 50%;
-        background: rgba(255,255,255,.55);
-        transform: translate(-50%, -50%);
-        pointer-events: none;
-      }
-      [${BRAVEFOX_TWO_STOP_ATTR}="true"] [data-bravefox-effort-stop="medium"] { left: 14px; }
-      [${BRAVEFOX_TWO_STOP_ATTR}="true"] [data-bravefox-effort-stop="high"] { left: calc(100% - 14px); }
-      [${BRAVEFOX_TWO_STOP_ATTR}="true"][data-bravefox-selected="high"] [data-bravefox-effort-stop] { background: rgba(255,255,255,.42); }
-      [${BRAVEFOX_TWO_STOP_ATTR}="true"] [data-bravefox-effort-thumb] {
-        position: absolute;
-        top: 50%;
-        left: 14px;
-        width: 28px;
-        height: 28px;
-        box-sizing: border-box;
-        border-radius: 50%;
-        border: 1px solid #d4d4d4;
-        background: var(--main-surface-primary, #fff);
-        box-shadow: 0 1px 2px rgba(0,0,0,.09);
-        transform: translate(-50%, -50%);
-        transition: none;
-        pointer-events: none;
-      }
-      [${BRAVEFOX_TWO_STOP_ATTR}="true"][data-bravefox-selected="high"] [data-bravefox-effort-thumb] { left: calc(100% - 14px); }
-      /* On the first mount, the native state dictates the thumb position immediately.
-       * Only deliberate user input enables the short native-style animation.
-       * This prevents the initial left-to-right "catch-up" when High is active. */
-      [${BRAVEFOX_TWO_STOP_ATTR}="true"][data-bravefox-user-interacted="true"] [data-bravefox-effort-thumb] {
-        transition: left 125ms ease;
-      }
-      [${BRAVEFOX_TWO_STOP_ATTR}="true"][data-bravefox-user-interacted="true"] [data-bravefox-effort-fill] {
-        transition: width 125ms ease;
-      }
-      [${BRAVEFOX_TWO_STOP_ATTR}="true"] [data-bravefox-effort-rail]:focus-visible {
-        outline: 2px solid rgb(32, 32, 176);
-        outline-offset: 4px;
-      }
-      [${BRAVEFOX_TWO_STOP_ATTR}="true"][data-bravefox-dragging="true"] [data-bravefox-effort-thumb],
-      [${BRAVEFOX_TWO_STOP_ATTR}="true"][data-bravefox-dragging="true"] [data-bravefox-effort-fill] {
-        transition: none;
-      }
-      [${BRAVEFOX_TWO_STOP_ATTR}="true"][data-bravefox-dragging="true"] [data-bravefox-effort-thumb] {
-        left: var(--bravefox-drag-left, 14px) !important;
-      }
-      [${BRAVEFOX_TWO_STOP_ATTR}="true"][data-bravefox-dragging="true"] [data-bravefox-effort-fill] {
-        width: var(--bravefox-drag-fill, 0px) !important;
-      }
-      [data-bravefox-old-effort-label="true"],
-      [data-bravefox-forbidden-model-choice="true"] { display: none !important; }
       [${BRAVEFOX_WORK_BRANCH_HIDDEN_ATTR}="true"] {
         display: none !important;
         visibility: hidden !important;
@@ -5781,574 +5578,41 @@
     return hidden;
   }
 
-  // === Two native reasoning stops, while preserving ChatGPT's own model selection ===
-  function braveFoxTwoStopValue(control) {
-    if (!(control instanceof Element)) return null;
-    const state = control.matches?.('[role="slider"][aria-valuenow], input[type="range"]') ?
-      control : control.querySelector('[role="slider"][aria-valuenow], input[type="range"]');
-    if (!(state instanceof Element)) return null;
-    const raw = state instanceof HTMLInputElement ? state.value : state.getAttribute('aria-valuenow');
-    const value = Number(raw);
-    return Number.isFinite(value) ? value : null;
-  }
-
-  function braveFoxTwoStopNativeType(control) {
-    if (!(control instanceof Element)) return '';
-    // Exact ChatGPT control: 0 = Instant, 1 = Medium, 2 = High.
-    if (control.matches(THINKING_EFFORT_EXACT_CONTROL_SELECTOR) &&
-        control.querySelector(THINKING_EFFORT_EXACT_STATE_SELECTOR)) return 'exact';
-    // Older Firefox Android uses range/ARIA variants within a reasoning popup.
-    const state = control.matches(THINKING_EFFORT_SLIDER_SELECTOR) ? control : null;
-    const range = state && readThinkingEffortRange(state);
-    if (range && range.min === 0 && (range.max === 2 || range.max === 3) &&
-        isThinkingEffortSlider(state)) return 'range';
-    return '';
-  }
-
-  function braveFoxTwoStopNativeSelect(control, type, tier) {
-    if (!(control instanceof Element) || !control.isConnected) return false;
-    const desired = tier === 'high' ? 2 : 1;
-    if (type === 'exact') {
-      const state = getExactReasoningState(control);
-      if (!(state instanceof HTMLElement)) return false;
-      const current = braveFoxTwoStopValue(control);
-      if (current === desired) return true;
-      // React's native slider remains authoritative. One input, not a barrage of
-      // timers/clicks that competes with the native slider animation.
-      const key = current !== null && current > desired ? 'ArrowLeft' : 'ArrowRight';
-      const steps = current === null ? 1 : Math.min(2, Math.abs(desired - current));
-      for (let index = 0; index < steps; index += 1) {
-        state.dispatchEvent(new KeyboardEvent('keydown', {
-          key, code: key, bubbles: true, cancelable: true, composed: true
-        }));
-        state.dispatchEvent(new KeyboardEvent('keyup', {
-          key, code: key, bubbles: true, cancelable: true, composed: true
-        }));
-      }
-      return true;
-    }
-    if (type === 'range') {
-      const slider = control;
-      if (slider instanceof HTMLInputElement && slider.type === 'range') {
-        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-        if (setter) setter.call(slider, String(desired));
-        else slider.value = String(desired);
-        slider.dispatchEvent(new Event('input', { bubbles: true }));
-        slider.dispatchEvent(new Event('change', { bubbles: true }));
-        return true;
-      }
-      if (!(slider instanceof HTMLElement) || slider.getAttribute('role') !== 'slider') return false;
-      const current = braveFoxTwoStopValue(slider);
-      if (current === desired) return true;
-      const key = current !== null && current > desired ? 'ArrowLeft' : 'ArrowRight';
-      const steps = current === null ? 1 : Math.min(2, Math.abs(desired - current));
-      for (let index = 0; index < steps; index += 1) {
-        slider.dispatchEvent(new KeyboardEvent('keydown', {
-          key, code: key, bubbles: true, cancelable: true, composed: true
-        }));
-        slider.dispatchEvent(new KeyboardEvent('keyup', {
-          key, code: key, bubbles: true, cancelable: true, composed: true
-        }));
-      }
-      return true;
-    }
-    if (type === 'visual') {
-      return dispatchThinkingEffortTrackPoint(control, desired === 2 ? 0.96 : 0.50);
-    }
-    return false;
-  }
-
-  // The reasoning-effort composer pill often exposes only "Päättelypanostus".
-  // Check actual model-choice controls before trusting cached selection or the URL.
-  // Keep this read-only and limited to headers/model controls, never message text.
-  function braveFoxTwoStopVisibleModelSlug() {
-    const selectedChoices = document.querySelectorAll([
-      '[role="menuitemradio"][aria-checked="true"]',
-      '[role="option"][aria-selected="true"]',
-      '[role="radio"][aria-checked="true"]',
-      '[data-model-picker] [data-state="checked"]'
-    ].join(', '));
-    const modelControls = document.querySelectorAll([
-      'button[data-testid*="model-switcher" i]',
-      'button[data-testid*="model-selector" i]',
-      'button[data-testid*="model-picker" i]',
-      '[data-selected-model]',
-      'header button[aria-haspopup="menu"]',
-      'header [role="button"][aria-haspopup="menu"]',
-      'nav button[aria-haspopup="menu"]',
-      'form button[aria-haspopup="menu"]'
-    ].join(', '));
-    for (const element of [...modelControls, ...selectedChoices]) {
-      if (!(element instanceof Element) ||
-          element.closest('[' + BRAVEFOX_TWO_STOP_ATTR + ']')) continue;
-      if (element.matches('button, [role="button"]') && !isElementActuallyVisible(element)) continue;
-      const candidates = [
-        element.getAttribute('data-selected-model'),
-        element.getAttribute('data-model-slug'),
-        element.getAttribute('data-model'),
-        element.getAttribute('aria-label'),
-        element.getAttribute('title'),
-        element.textContent
-      ];
-      for (const candidate of candidates) {
-        const raw = String(candidate || '').trim();
-        if (!raw || raw.length > 100) continue;
-        const inferred = inferConversationModelSlugFromText(raw);
-        if (inferred) return inferred;
-      }
-    }
-    return '';
-  }
-
-  // Never hardcode GPT-6: the model can differ across conversations and tabs.
-  function braveFoxTwoStopCurrentModelLabel() {
-    let model = '';
-    try { model = readLiveConversationModelSlugFromComposer(); } catch {}
-    if (!model) {
-      try { model = braveFoxTwoStopVisibleModelSlug(); } catch {}
-    }
-    if (!model) model = conversationLastSelectedModelSlug || '';
-    if (!model) {
-      try { model = new URL(location.href).searchParams.get('model') || ''; } catch {}
-    }
-    // The latest assistant's own model metadata is a last-resort hint for a
-    // conversation with no visible model selector (especially the older mobile UI).
-    if (!model) {
-      const recent = document.querySelectorAll('[data-message-model-slug]');
-      for (let index = recent.length - 1; index >= 0; index -= 1) {
-        const candidate = String(recent[index].getAttribute('data-message-model-slug') || '').trim();
-        if (inferConversationModelSlugFromText(candidate)) { model = candidate; break; }
-      }
-    }
-    if (!model) {
-      // Reuse the existing conversation-aware fallback (including assistant
-      // metadata when the composer offers no model name). No network request.
-      try { model = readCurrentConversationModelSlugForSend(); } catch {}
-    }
-    const slug = normalizeChatGptModelSlug(model);
-    if (!slug) return 'Model';
-    const formatted = formatConversationModelLabel(slug);
-    return formatted ? (/^gpt-/i.test(slug) ? 'GPT-' + formatted : formatted) : 'Model';
-  }
-
-  function braveFoxTwoStopFitRailToPopup(control, widget) {
-    if (!(control instanceof Element) || !(widget instanceof Element)) return;
-    // Never read a transitioning popup's geometry and persist a temporary size.
-    // Only an actual menu/dialog/popover surface receives the stable width.
-    // The track itself is sized by CSS, including on narrow Android viewports.
-    const popup = control.closest([
-      '[role="menu"]', '[role="dialog"]', '[role="listbox"]',
-      '[data-slot="popover-content"]', '[data-radix-menu-content]'
-    ].join(', '));
-    if (popup instanceof HTMLElement) {
-      if (popup.getAttribute('data-bravefox-two-stop-popup') !== 'true') {
-        popup.setAttribute('data-bravefox-two-stop-popup', 'true');
-      }
-    }
-  }
-
-  function braveFoxTwoStopUpdateModelTitle(control, widget) {
-    if (!(control instanceof Element) || !(widget instanceof Element)) return;
-    const label = braveFoxTwoStopCurrentModelLabel();
-    let saved = braveFoxTwoStopNativeHeadings.get(control);
-    if (!saved?.node?.parentElement?.isConnected) saved = null;
-    if (!saved) {
-      // Only rewrite a standalone native effort heading immediately preceding
-      // this slider. Never mutate model choices, chat content, or React structure.
-      const popup = control.closest(THINKING_EFFORT_POPUP_SELECTOR);
-      if (popup) {
-        const candidates = popup.querySelectorAll('button, [role="button"], [role="menuitem"], span, div, p');
-        for (const element of candidates) {
-          if (element === control || element.contains(control) ||
-              element.closest('[' + BRAVEFOX_TWO_STOP_ATTR + ']') ||
-              !(element.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
-          const text = normalizeText(element.textContent);
-          if (!/^(?:korkea|keskitaso|high|medium|instant|välitön|valiton)(?:\s*[›>])?$/.test(text)) continue;
-          // A native header typically has a text node (sometimes nested in a span)
-          // alongside a chevron. Change only that text node; its click handler stays.
-          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-          let textNode;
-          while ((textNode = walker.nextNode())) {
-            if (!/^\s*(?:korkea|keskitaso|high|medium|instant|välitön|valiton)\s*$/i.test(textNode.nodeValue || '')) continue;
-            // Don't capture a static scale label from the original three-stop track.
-            if (textNode.parentElement?.closest(THINKING_EFFORT_EXACT_CONTROL_SELECTOR + ', [data-model-picker-power-slider]')) continue;
-            saved = {node: textNode};
-            braveFoxTwoStopNativeHeadings.set(control, saved);
-            textNode.parentElement?.setAttribute('data-bravefox-model-title', 'true');
-            const headingButton = textNode.parentElement?.closest('button, [role="button"]');
-            if (headingButton && popup.contains(headingButton)) {
-              headingButton.setAttribute('data-bravefox-model-heading-button', 'true');
-              for (const arrow of headingButton.querySelectorAll('span')) {
-                if (/[›>⌄⌃]/.test(String(arrow.textContent || '').trim()) &&
-                    arrow.children.length === 0) {
-                  arrow.setAttribute('data-bravefox-model-chevron', 'true');
-                }
-              }
-            }
+  // Check the whole row so a retirement subtitle disappears with its model.
+  // Read separate text nodes too, since textContent can join the title and date.
+  function filterModelChoice(item) {
+    if (!item || item.hasAttribute('data-bf-quick-model')) return;
+    if (item.matches(MODEL_CHOICE_SELECTOR)) updateQuickModels(item);
+    let hide = false;
+    if (item.matches(MODEL_CHOICE_SELECTOR) && !item.matches('[aria-haspopup="menu"], [aria-haspopup="listbox"]')) {
+      const label = normalizeText(item.textContent);
+      const testId = item.getAttribute('data-testid') || '';
+      const aria = normalizeText(item.getAttribute('aria-label'));
+      const picker = /^(?:gpt|model-switcher-)/i.test(label) || /^gpt/.test(aria) ||
+        /^model-switcher-/.test(testId) || item.closest('[data-model-picker], [data-testid*="model-picker"], [data-testid*="model-switcher"]');
+      hide = (picker && (HIDDEN_MODEL_LABEL.test(label) || HIDDEN_MODEL_LABEL.test(aria))) ||
+        /^model-switcher-.*\b(?:luna|terra)\b/i.test(testId);
+      if (picker && !hide && /^(?:gpt|luna|terra)/.test(label) && item.firstElementChild) {
+        const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+        let title = '';
+        while (walker.nextNode() && title.length < 80) {
+          title = normalizeText(title + ' ' + walker.currentNode.nodeValue);
+          if (HIDDEN_MODEL_LABEL.test(title)) {
+            hide = true;
             break;
           }
-          if (saved) break;
         }
       }
     }
-    if (saved) {
-      if (saved.node.nodeValue !== label) saved.node.nodeValue = label;
-      const fallback = widget.querySelector('[data-bravefox-model-title-fallback]');
-      if (fallback) fallback.remove();
-    } else {
-      let fallback = widget.querySelector('[data-bravefox-model-title-fallback]');
-      if (!fallback) {
-        fallback = document.createElement('div');
-        fallback.setAttribute('data-bravefox-model-title-fallback', 'true');
-        widget.insertBefore(fallback, widget.firstChild);
-      }
-      if (fallback.textContent !== label) fallback.textContent = label;
-    }
+    if (hide || item.hasAttribute(HIDDEN_MODEL_ATTR)) item.toggleAttribute(HIDDEN_MODEL_ATTR, hide);
   }
 
-  // The custom track has two native-style stops (0=Medium, 1=High), while
-  // ChatGPT's underlying 0/1/2 state remains authoritative and safely hidden.
-  function braveFoxTwoStopPaint(widget, tier) {
-    if (!(widget instanceof Element)) return;
-    const selected = tier === 'high' ? 'high' : 'medium';
-    const finnish = widget.getAttribute('data-bravefox-finnish') === 'true';
-    const label = selected === 'high' ? (finnish ? 'Korkea' : 'High') : (finnish ? 'Keskitaso' : 'Medium');
-    if (widget.getAttribute('data-bravefox-selected') !== selected) widget.setAttribute('data-bravefox-selected', selected);
-    const heading = widget.querySelector('[data-bravefox-effort-heading]');
-    if (heading && heading.textContent !== label) heading.textContent = label;
-    const rail = widget.querySelector('[data-bravefox-effort-rail]');
-    if (rail) {
-      rail.setAttribute('aria-valuenow', selected === 'high' ? '1' : '0');
-      rail.setAttribute('aria-valuetext', label);
-    }
-  }
-
-  function braveFoxTwoStopRefresh(control) {
-    if (!(control instanceof Element)) return;
-    if (control.getAttribute(BRAVEFOX_TWO_STOP_NATIVE_ATTR) === 'true') {
-      const value = braveFoxTwoStopValue(control);
-      if (value === 1 || value === 2) {
-        const selected = value === 2 ? 'high' : 'medium';
-        if (control.getAttribute(BRAVEFOX_NATIVE_TWO_STOP_SELECTED_ATTR) !== selected) {
-          control.setAttribute(BRAVEFOX_NATIVE_TWO_STOP_SELECTED_ATTR, selected);
-        }
-        control.setAttribute(BRAVEFOX_NATIVE_TWO_STOP_READY_ATTR, 'true');
-      } else {
-        // Unavailable native edge states must never paint on the visible track.
-        control.removeAttribute(BRAVEFOX_NATIVE_TWO_STOP_READY_ATTR);
-        control.removeAttribute(BRAVEFOX_NATIVE_TWO_STOP_SELECTED_ATTR);
-        if (control.matches(THINKING_EFFORT_EXACT_CONTROL_SELECTOR)) {
-          queueMicrotask(() => enforceExactReasoningFloor(control));
-        }
-      }
-      return;
-    }
-    const widget = braveFoxTwoStopSelections.get(control);
-    if (!(widget instanceof Element) || !widget.isConnected) return;
-    braveFoxTwoStopUpdateModelTitle(control, widget);
-    braveFoxTwoStopFitRailToPopup(control, widget);
-    if (widget.getAttribute('data-bravefox-native-type') === 'visual') {
-      // Legacy visual tracks have no reliable readable native state. Keep the
-      // last explicitly chosen safe tier; never infer from all three labels.
-      return;
-    }
-    const value = braveFoxTwoStopValue(control);
-    if (value === 1 || value === 2) {
-      // While a synthetic user commit is settling, retain its requested tier;
-      // otherwise native changes should paint directly at the correct stop.
-      const nativeTier = value === 2 ? 'high' : 'medium';
-      if (widget.getAttribute('data-bravefox-selected') !== nativeTier) {
-        widget.removeAttribute('data-bravefox-user-interacted');
-      }
-      braveFoxTwoStopPaint(widget, nativeTier);
-    }
-  }
-
-  function braveFoxTwoStopCreate(control, type) {
-    if (!(control instanceof Element) || !control.isConnected) return false;
-    const existing = braveFoxTwoStopSelections.get(control);
-    if (existing?.isConnected) {
-      braveFoxTwoStopRefresh(control);
-      return true;
-    }
-    const parent = control.parentElement;
-    if (!(parent instanceof HTMLElement)) return false;
-    const finnish = isFinnishThinkingEffortUi(control.closest(THINKING_EFFORT_POPUP_SELECTOR));
-    const widget = document.createElement('div');
-    widget.setAttribute(BRAVEFOX_TWO_STOP_ATTR, 'true');
-    widget.setAttribute('data-bravefox-native-type', type);
-    widget.setAttribute('data-bravefox-finnish', String(finnish));
-    widget.setAttribute('role', 'group');
-    widget.setAttribute('aria-label', finnish ? 'Päättelypanostus' : 'Thinking effort');
-
-    const heading = document.createElement('div');
-    heading.setAttribute('data-bravefox-effort-heading', 'true');
-    widget.appendChild(heading);
-
-    const rail = document.createElement('div');
-    rail.setAttribute('data-bravefox-effort-rail', 'true');
-    rail.setAttribute('role', 'slider');
-    rail.setAttribute('tabindex', '0');
-    rail.setAttribute('aria-label', finnish ? 'Päättelypanostus' : 'Thinking effort');
-    rail.setAttribute('aria-orientation', 'horizontal');
-    rail.setAttribute('aria-valuemin', '0');
-    rail.setAttribute('aria-valuemax', '1');
-    for (const name of ['fill', 'medium', 'high', 'thumb']) {
-      const part = document.createElement('span');
-      if (name === 'medium' || name === 'high') part.setAttribute('data-bravefox-effort-stop', name);
-      else part.setAttribute('data-bravefox-effort-' + name, 'true');
-      part.setAttribute('aria-hidden', 'true');
-      rail.appendChild(part);
-    }
-    widget.appendChild(rail);
-
-    let pendingTier = null;
-    let dragRect = null;
-    let dragStartTier = null;
-    const commit = tier => {
-      if (!rail.isConnected || !control.isConnected) return;
-      const desired = tier === 'high' ? 2 : 1;
-      // Enable animation only after an actual user gesture. Initial native-state
-      // synchronisation (including late React hydration) must never animate.
-      widget.setAttribute('data-bravefox-user-interacted', 'true');
-      braveFoxTwoStopPaint(widget, tier);
-      if (!braveFoxTwoStopNativeSelect(control, type, tier)) {
-        braveFoxTwoStopRefresh(control);
-        return;
-      }
-      // One bounded fallback only for the exact native React variant.
-      window.setTimeout(() => {
-        if (!control.isConnected) return;
-        if (type === 'exact' && braveFoxTwoStopValue(control) !== desired) {
-          const root = getExactReasoningPowerRoot(control);
-          if (root) dispatchThinkingEffortTrackPoint(root, tier === 'high' ? 0.96 : 0.50);
-        }
-        window.setTimeout(() => braveFoxTwoStopRefresh(control), 90);
-      }, 65);
-    };
-    const fromX = clientX => {
-      const rect = dragRect || rail.getBoundingClientRect();
-      return clientX < rect.left + rect.width / 2 ? 'medium' : 'high';
-    };
-    const dragToX = clientX => {
-      if (!dragRect) return;
-      // Direct thumb movement under the pointer; native selection happens only
-      // on release, so pointermove never hammers React or its model API.
-      const left = Math.max(14, Math.min(dragRect.width - 14, clientX - dragRect.left));
-      widget.style.setProperty('--bravefox-drag-left', left + 'px');
-      widget.style.setProperty('--bravefox-drag-fill', (left + 1) + 'px');
-    };
-    const clearDrag = () => {
-      pendingTier = null;
-      dragRect = null;
-      dragStartTier = null;
-      widget.removeAttribute('data-bravefox-dragging');
-      widget.style.removeProperty('--bravefox-drag-left');
-      widget.style.removeProperty('--bravefox-drag-fill');
-    };
-
-    rail.addEventListener('pointerdown', event => {
-      if (event.button !== 0 && event.pointerType === 'mouse') return;
-      event.stopPropagation();
-      dragRect = rail.getBoundingClientRect();
-      dragStartTier = widget.getAttribute('data-bravefox-selected');
-      pendingTier = fromX(event.clientX);
-      widget.setAttribute('data-bravefox-dragging', 'true');
-      dragToX(event.clientX);
-      try { rail.setPointerCapture(event.pointerId); } catch {}
-    });
-    rail.addEventListener('pointermove', event => {
-      if (!widget.hasAttribute('data-bravefox-dragging') || pendingTier === null) return;
-      event.stopPropagation();
-      pendingTier = fromX(event.clientX);
-      dragToX(event.clientX);
-    });
-    rail.addEventListener('pointerup', event => {
-      if (!widget.hasAttribute('data-bravefox-dragging')) return;
-      event.stopPropagation();
-      const tier = fromX(event.clientX);
-      clearDrag();
-      try { rail.releasePointerCapture(event.pointerId); } catch {}
-      commit(tier);
-    });
-    rail.addEventListener('pointercancel', () => {
-      const previous = dragStartTier;
-      clearDrag();
-      if (previous) braveFoxTwoStopPaint(widget, previous);
-      braveFoxTwoStopRefresh(control);
-    });
-    // Keyboard offers the same two safe stops; never forward edge keys to the
-    // hidden native slider (which would allow Instant/Pro).
-    rail.addEventListener('keydown', event => {
-      let tier = null;
-      if (event.key === 'ArrowRight' || event.key === 'ArrowUp' || event.key === 'End') tier = 'high';
-      if (event.key === 'ArrowLeft' || event.key === 'ArrowDown' || event.key === 'Home') tier = 'medium';
-      if (!tier) return;
-      event.preventDefault();
-      event.stopPropagation();
-      commit(tier);
-    });
-
-    parent.setAttribute('data-bravefox-two-stop-host', 'true');
-    control.setAttribute(BRAVEFOX_TWO_STOP_NATIVE_ATTR, 'true');
-    control.setAttribute('aria-hidden', 'true');
-    // Keep React's original control in the document as the authoritative state
-    // source, but prevent keyboard users from tabbing into its hidden 3 stops.
-    const nativeSlider = control.matches?.('[role="slider"]') ? control : control.querySelector('[role="slider"], input[type="range"]');
-    if (nativeSlider instanceof HTMLElement) nativeSlider.tabIndex = -1;
-    control.insertAdjacentElement('afterend', widget);
-    braveFoxTwoStopSelections.set(control, widget);
-    braveFoxTwoStopUpdateModelTitle(control, widget);
-    braveFoxTwoStopFitRailToPopup(control, widget);
-    const initial = braveFoxTwoStopValue(control);
-    braveFoxTwoStopPaint(widget, initial === 2 ? 'high' : 'medium');
-    const syncFromNative = () => queueMicrotask(() => braveFoxTwoStopRefresh(control));
-    const stateInput = control.matches?.('input[type="range"], [role="slider"]') ? control :
-      control.querySelector('input[type="range"], [role="slider"]');
-    if (stateInput) {
-      stateInput.addEventListener('input', syncFromNative);
-      stateInput.addEventListener('change', syncFromNative);
-    }
-    // The hidden native control must never remain on an edge tier after mount.
-    if (type === 'exact' && initial === 0) queueMicrotask(() => enforceExactReasoningFloor(control));
-    if (type === 'range' && (initial === 0 || (initial === 3 && readThinkingEffortRange(control)?.max === 3))) {
-      queueMicrotask(() => braveFoxTwoStopNativeSelect(control, type, 'medium'));
-    }
-    return true;
-  }
-
-  // Native 2-stop presentation. This ONLY changes layout/visibility and
-  // prevents forbidden values; every selection still belongs to ChatGPT.
-  function braveFoxExposeNativeTwoStop(control, type) {
-    if (!(control instanceof HTMLElement) || !control.isConnected) return false;
-    const value = braveFoxTwoStopValue(control);
-    if (type === 'visual') {
-      const popup = control.closest(THINKING_EFFORT_POPUP_SELECTOR);
-      if (!popup || !findThinkingEffortVisualPopup(control, false)) return false;
-    }
-    const range = type === 'exact'
-      ? { min: 0, max: Number(getExactReasoningState(control)?.getAttribute('aria-valuemax') || 2) }
-      : readThinkingEffortRange(control);
-    const steps = type === 'visual' ? 3 : (range?.max === 3 ? 4 : 3);
-    const viewport = type === 'exact'
-      ? control.querySelector('[data-model-picker-power-slider]')
-      : control.parentElement;
-    if (!(viewport instanceof HTMLElement)) return false;
-    if (type === 'exact' && !(getExactReasoningPowerRoot(control) instanceof HTMLElement)) return false;
-    // Old role=slider-only builds do not guarantee that the ARIA thumb is the
-    // entire rail; keep their native DOM unmodified rather than stretch a thumb.
-    if (type === 'range' && !(control instanceof HTMLInputElement)) {
-      enforceThinkingEffortSliderEdges(control);
-      return false;
-    }
-    viewport.setAttribute(BRAVEFOX_NATIVE_TWO_STOP_VIEWPORT_ATTR, 'true');
-    control.setAttribute(BRAVEFOX_TWO_STOP_NATIVE_ATTR, 'true');
-    control.setAttribute(BRAVEFOX_NATIVE_TWO_STOP_STEPS_ATTR, String(steps));
-    if (type === 'visual') control.setAttribute('data-bravefox-legacy-visual-track', 'true');
-    if (type === 'range' && control instanceof HTMLInputElement &&
-        control.getAttribute('data-bravefox-native-state-listener') !== 'true') {
-      control.setAttribute('data-bravefox-native-state-listener', 'true');
-      const syncNativeRange = () => queueMicrotask(() => braveFoxTwoStopRefresh(control));
-      control.addEventListener('input', syncNativeRange);
-      control.addEventListener('change', syncNativeRange);
-    }
-    const allowed = type === 'visual'
-      ? getThinkingEffortPopupTier(control.closest(THINKING_EFFORT_POPUP_SELECTOR)) !== 'instant'
-      : (value === 1 || value === 2);
-    if (allowed) {
-      control.setAttribute(BRAVEFOX_NATIVE_TWO_STOP_READY_ATTR, 'true');
-      if (value === 1 || value === 2) {
-        control.setAttribute(BRAVEFOX_NATIVE_TWO_STOP_SELECTED_ATTR, value === 2 ? 'high' : 'medium');
-      }
-    } else {
-      control.removeAttribute(BRAVEFOX_NATIVE_TWO_STOP_READY_ATTR);
-      control.removeAttribute(BRAVEFOX_NATIVE_TWO_STOP_SELECTED_ATTR);
-    }
-    // Suppress the leftover native Instant caption only INSIDE this identified
-    // picker. Do not rename unrelated model choices or conversation text.
-    for (const leaf of control.querySelectorAll('span, p, div')) {
-      if (!leaf.children.length && THINKING_EFFORT_INSTANT_LABELS.has(normalizeText(leaf.textContent))) {
-        leaf.setAttribute('data-bravefox-old-effort-label', 'true');
-      }
-    }
-    if (type === 'exact' && (value === 0 || value === 3)) queueMicrotask(() => enforceExactReasoningFloor(control));
-    if (type === 'range' && (value === 0 || value === 3)) {
-      queueMicrotask(() => enforceThinkingEffortSliderEdges(control));
-    }
-    return true;
-  }
-
-  function braveFoxEnhanceTwoStopControls(scope = document) {
-    const selectors = THINKING_EFFORT_EXACT_CONTROL_SELECTOR + ', [role="slider"][aria-valuemin="0"][aria-valuemax="2"], [role="slider"][aria-valuemin="0"][aria-valuemax="3"], input[type="range"]';
-    const candidates = [];
-    if (scope instanceof Element && scope.matches?.(selectors)) candidates.push(scope);
-    if (typeof scope?.querySelectorAll === 'function') candidates.push(...scope.querySelectorAll(selectors));
-    for (const control of candidates) {
-      // A nested role=slider belongs to its exact parent, not a second widget.
-      if (control.closest?.(THINKING_EFFORT_EXACT_CONTROL_SELECTOR) !== null &&
-          !control.matches(THINKING_EFFORT_EXACT_CONTROL_SELECTOR)) continue;
-      const type = braveFoxTwoStopNativeType(control);
-      if (!type) continue;
-      if (type === 'range' && !control.closest(THINKING_EFFORT_POPUP_SELECTOR)) continue;
-      braveFoxExposeNativeTwoStop(control, type);
-    }
-  }
-
-  // The old Firefox Android UI sometimes has an unlabelled visual track rather
-  // than an ARIA slider. Handle it only inside a small identified effort popup.
-  function braveFoxEnhanceLegacyVisualTwoStop(target) {
-    if (!(target instanceof Element)) return false;
-    let popup = findThinkingEffortVisualPopup(target, false);
-    if (!popup) {
-      // React often inserts the entire portal subtree as one ancestor node.
-      // Inspect only its small popup descendants, never the full conversation.
-      for (const candidate of target.querySelectorAll?.('[role="menu"], [role="dialog"], [role="listbox"]') || []) {
-        popup = findThinkingEffortVisualPopup(candidate, false);
-        if (popup) break;
-      }
-    }
-    if (!popup || popup.querySelector('[' + BRAVEFOX_TWO_STOP_ATTR + ']') ||
-        popup.querySelector(THINKING_EFFORT_EXACT_CONTROL_SELECTOR + ', [role="slider"], input[type="range"]')) return false;
-    const track = findThinkingEffortVisualTrack(popup, target);
-    if (!(track instanceof HTMLElement)) return false;
-    if (getThinkingEffortPopupTier(popup) === 'instant') {
-      dispatchThinkingEffortTrackPoint(track, 0.50);
-    }
-    if (!braveFoxTwoStopCreate(track, 'visual')) return false;
-    popup.setAttribute('data-bravefox-visual-two-stop-root', 'true');
-    for (const leaf of popup.querySelectorAll('span, div, p')) {
-      if (leaf.children.length || leaf.closest('[' + BRAVEFOX_TWO_STOP_ATTR + ']')) continue;
-      if (/^(?:instant|välitön|valiton|medium|keskitaso|high|korkea)$/i.test(normalizeText(leaf.textContent))) {
-        leaf.setAttribute('data-bravefox-old-effort-label', 'true');
-      }
-    }
-    return true;
-  }
-
-  function braveFoxHideForbiddenModelChoices(scope = document) {
-    const nodes = [];
-    const selector = '[role="menuitem"], [role="option"], [role="radio"]';
-    if (scope instanceof Element && scope.matches?.(selector)) nodes.push(scope);
-    if (scope?.querySelectorAll) nodes.push(...scope.querySelectorAll(selector));
-    for (const item of nodes) {
-      const label = normalizeText(String(item.textContent || '').split('\n')[0]);
-      // Only model/mode picker entries, never billing or unrelated Pro buttons.
-      const forbidden = /^(?:instant|välitön|valiton|pro|gpt[- ]?(?:5(?:\.5|\.6)?|6(?:\.\d+)?)[ -](?:instant|pro))$/.test(label);
-      if (!forbidden) continue;
-      const popup = item.closest('[role="menu"], [role="listbox"], [role="dialog"]');
-      if (!popup) continue;
-      const text = normalizeText(popup.textContent);
-      const picker = popup.querySelector(THINKING_EFFORT_EXACT_CONTROL_SELECTOR + ', [role="slider"]') ||
-        /(?:medium|keskitaso|high|korkea|thinking|päättelypanostus|paattelypanostus)/.test(text);
-      if (!picker) continue;
-      item.setAttribute('data-bravefox-forbidden-model-choice', 'true');
-      item.setAttribute('aria-hidden', 'true');
-      item.setAttribute('tabindex', '-1');
-    }
+  function filterModelChoices(scope) {
+    if (scope instanceof Element && scope.matches(MODEL_CHOICE_SELECTOR)) filterModelChoice(scope);
+    for (const item of scope.querySelectorAll(MODEL_CHOICE_SELECTOR)) filterModelChoice(item);
   }
 
   function braveFoxHideWorkBranchItems(scope = document) {
-    braveFoxHideForbiddenModelChoices(scope);
     const nodes = [];
     if (scope instanceof Element && scope.matches?.('[role="menuitem"]')) nodes.push(scope);
     if (scope?.querySelectorAll) nodes.push(...scope.querySelectorAll('[role="menuitem"]'));
@@ -6362,623 +5626,6 @@
       item.setAttribute('aria-hidden', 'true');
       item.setAttribute('tabindex', '-1');
     }
-  }
-
-  function getExactReasoningControl(target = null, allowGlobalFallback = true) {
-    if (target instanceof Element) {
-      const direct = target.closest(THINKING_EFFORT_EXACT_CONTROL_SELECTOR);
-      if (direct instanceof Element) return direct;
-
-      const popup = target.closest(
-        '[role="menu"][data-state="open"], [data-radix-menu-content][data-state="open"], [data-radix-popper-content-wrapper]'
-      );
-      const nested = popup?.querySelector?.(THINKING_EFFORT_EXACT_CONTROL_SELECTOR);
-      if (nested instanceof Element) return nested;
-    }
-
-    if (!allowGlobalFallback) return null;
-
-    const controls = Array.from(document.querySelectorAll(THINKING_EFFORT_EXACT_CONTROL_SELECTOR))
-      .filter(control => control instanceof HTMLElement && control.isConnected)
-      .filter(control => {
-        const rect = control.getBoundingClientRect?.();
-        if (!rect || rect.width <= 0 || rect.height <= 0) return false;
-        try {
-          const style = window.getComputedStyle(control);
-          return style.display !== 'none' && style.visibility !== 'hidden';
-        } catch {
-          return true;
-        }
-      });
-
-    return controls.length === 1 ? controls[0] : null;
-  }
-
-  function getExactReasoningState(control) {
-    if (!(control instanceof Element)) return null;
-    const state = control.querySelector(THINKING_EFFORT_EXACT_STATE_SELECTOR);
-    return state instanceof Element ? state : null;
-  }
-
-  function readExactReasoningValue(control) {
-    const state = getExactReasoningState(control);
-    if (!state) return null;
-    const now = Number(state.getAttribute('aria-valuenow'));
-    return Number.isFinite(now) ? now : null;
-  }
-
-  function isExactReasoningInstant(control) {
-    return readExactReasoningValue(control) === 0;
-  }
-
-  function getExactReasoningPowerRoot(control) {
-    if (!(control instanceof Element)) return null;
-    const container = control.querySelector(THINKING_EFFORT_EXACT_ROOT_SELECTOR);
-    if (!(container instanceof Element)) return null;
-
-    const root = container.querySelector(':scope > [data-orientation="horizontal"]');
-    if (root instanceof HTMLElement) return root;
-
-    const fallback = container.querySelector('[data-orientation="horizontal"]');
-    return fallback instanceof HTMLElement ? fallback : null;
-  }
-
-  function exactReasoningPointerTargetsInstant(control, clientX, target = null) {
-    if (!(control instanceof Element) || !Number.isFinite(clientX)) return false;
-
-    const root = getExactReasoningPowerRoot(control);
-    if (!(root instanceof HTMLElement)) return false;
-    if (target instanceof Element && !root.contains(target) && target !== root) return false;
-
-    const rect = root.getBoundingClientRect?.();
-    if (!rect || rect.width <= 30 || rect.height <= 0) return false;
-
-    const left = rect.left + 13;
-    const right = rect.right - 13;
-    const usable = Math.max(1, right - left);
-    const fraction = Math.max(0, Math.min(1, (clientX - left) / usable));
-    const max = Number(getExactReasoningState(control)?.getAttribute('aria-valuemax') || 2);
-    const nearestStop = Math.round(fraction * (max === 3 ? 3 : 2));
-    return nearestStop === 0;
-  }
-
-  function exactReasoningPointerTargetsPro(control, clientX, target = null) {
-    if (!(control instanceof Element) || !Number.isFinite(clientX)) return false;
-    const max = Number(getExactReasoningState(control)?.getAttribute('aria-valuemax') || 2);
-    if (max !== 3) return false;
-    const root = getExactReasoningPowerRoot(control);
-    if (!(root instanceof HTMLElement)) return false;
-    if (target instanceof Element && !root.contains(target) && target !== root) return false;
-    const rect = root.getBoundingClientRect?.();
-    if (!rect || rect.width <= 30 || rect.height <= 0) return false;
-    const fraction = Math.max(0, Math.min(1, (clientX - rect.left - 13) / Math.max(1, rect.width - 26)));
-    return Math.round(fraction * 3) === 3;
-  }
-
-  function exactReasoningPointerTargetsForbidden(control, clientX, target = null) {
-    return exactReasoningPointerTargetsInstant(control, clientX, target) ||
-      exactReasoningPointerTargetsPro(control, clientX, target);
-  }
-
-  function dispatchExactReasoningArrow(control, key) {
-    if (!(control instanceof HTMLElement) || !control.isConnected) return false;
-    // Keyboard events belong on the native ARIA thumb, not only its wrapper.
-    const target = getExactReasoningState(control) || control;
-    try { target.focus({ preventScroll: true }); } catch { try { target.focus(); } catch {} }
-
-    try {
-      target.dispatchEvent(new KeyboardEvent('keydown', {
-        key,
-        code: key,
-        bubbles: true,
-        cancelable: true,
-        composed: true
-      }));
-      target.dispatchEvent(new KeyboardEvent('keyup', {
-        key,
-        code: key,
-        bubbles: true,
-        cancelable: true,
-        composed: true
-      }));
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  function clickExactReasoningSafeStop(control, value = 1) {
-    const root = getExactReasoningPowerRoot(control);
-    if (!(root instanceof HTMLElement) || !root.isConnected) return false;
-
-    const rect = root.getBoundingClientRect?.();
-    if (!rect || rect.width <= 0 || rect.height <= 0) return false;
-
-    const max = Number(getExactReasoningState(control)?.getAttribute('aria-valuemax') || 2);
-    const clientX = rect.left + (rect.width * (value / (max === 3 ? 3 : 2)));
-    const clientY = rect.top + (rect.height / 2);
-    const init = {
-      bubbles: true,
-      cancelable: true,
-      composed: true,
-      clientX,
-      clientY,
-      button: 0
-    };
-
-    thinkingEffortVisualRepairing = true;
-    try {
-      if (typeof PointerEvent === 'function') {
-        root.dispatchEvent(new PointerEvent('pointerdown', {
-          ...init,
-          pointerId: 777,
-          pointerType: 'mouse',
-          buttons: 1
-        }));
-        root.dispatchEvent(new PointerEvent('pointerup', {
-          ...init,
-          pointerId: 777,
-          pointerType: 'mouse',
-          buttons: 0
-        }));
-      }
-      root.dispatchEvent(new MouseEvent('mousedown', { ...init, buttons: 1 }));
-      root.dispatchEvent(new MouseEvent('mouseup', { ...init, buttons: 0 }));
-      root.dispatchEvent(new MouseEvent('click', { ...init, buttons: 0 }));
-      return true;
-    } catch {
-      return false;
-    } finally {
-      window.setTimeout(() => { thinkingEffortVisualRepairing = false; }, 30);
-    }
-  }
-
-  function enforceExactReasoningFloor(control) {
-    if (!(control instanceof Element) || !control.isConnected) return false;
-    const forbidden = () => {
-      const value = readExactReasoningValue(control);
-      const max = Number(getExactReasoningState(control)?.getAttribute('aria-valuemax') || 2);
-      return value === 0 || (max === 3 && value === 3);
-    };
-    if (!forbidden()) return false;
-    if (exactReasoningRepairing.has(control)) return true;
-
-    exactReasoningRepairing.add(control);
-    const startValue = readExactReasoningValue(control);
-    const desired = startValue === 3 ? 2 : 1;
-    const direction = startValue === 3 ? 'ArrowLeft' : 'ArrowRight';
-    dispatchExactReasoningArrow(control, direction);
-
-    window.setTimeout(() => {
-      if (!control.isConnected || !forbidden()) return;
-      clickExactReasoningSafeStop(control, desired);
-    }, 24);
-
-    window.setTimeout(() => {
-      if (!control.isConnected || !forbidden()) return;
-      dispatchExactReasoningArrow(control, direction);
-    }, 70);
-
-    window.setTimeout(() => exactReasoningRepairing.delete(control), 140);
-    return true;
-  }
-
-  function enforceAllExactReasoningControls(scope = document) {
-    const controls = [];
-    if (scope instanceof Element && scope.matches?.(THINKING_EFFORT_EXACT_CONTROL_SELECTOR)) {
-      controls.push(scope);
-    }
-    if (typeof scope?.querySelectorAll === 'function') {
-      controls.push(...scope.querySelectorAll(THINKING_EFFORT_EXACT_CONTROL_SELECTOR));
-    }
-    for (const control of controls) enforceExactReasoningFloor(control);
-  }
-
-  function installExactReasoningStateObserver() {
-    if (exactReasoningObserver) return;
-
-    exactReasoningObserver = new MutationObserver(mutations => {
-      for (const mutation of mutations) {
-        if (mutation.type === 'attributes') {
-          const state = mutation.target;
-          if (!(state instanceof Element)) continue;
-          if (state.matches(THINKING_EFFORT_EXACT_STATE_SELECTOR)) {
-            const control = state.closest(THINKING_EFFORT_EXACT_CONTROL_SELECTOR);
-            if (control instanceof Element) {
-              braveFoxEnhanceTwoStopControls(control);
-              braveFoxTwoStopRefresh(control);
-              if ([0, 3].includes(readExactReasoningValue(control))) {
-                queueMicrotask(() => enforceExactReasoningFloor(control));
-              }
-            }
-          } else if (state.matches('[role="slider"]') &&
-                     state.hasAttribute(BRAVEFOX_TWO_STOP_NATIVE_ATTR)) {
-            // Old Firefox/Android ARIA sliders can expose both forbidden edges.
-            // React state changes are observed once; no extra pointermove scans.
-            braveFoxTwoStopRefresh(state);
-            if (isThinkingEffortInstant(state) || isThinkingEffortPro(state)) {
-              queueMicrotask(() => enforceThinkingEffortSliderEdges(state));
-            }
-          }
-          continue;
-        }
-
-        for (const node of mutation.addedNodes) {
-          if (!(node instanceof Element)) continue;
-          const control = node.matches?.(THINKING_EFFORT_EXACT_CONTROL_SELECTOR)
-            ? node
-            : node.querySelector?.(THINKING_EFFORT_EXACT_CONTROL_SELECTOR);
-          if (control instanceof Element) {
-            braveFoxEnhanceTwoStopControls(control);
-            queueMicrotask(() => enforceExactReasoningFloor(control));
-          }
-        }
-      }
-    });
-
-    exactReasoningObserver.observe(document.documentElement, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      attributeFilter: ['aria-valuenow']
-    });
-  }
-
-  // Firefox Android: do not run model-tier capture logic for unrelated native
-  // ChatGPT controls. Unlike the broad per-document listeners, this checks only
-  // the actual picker/slider ancestry. Instant/Pro are still blocked in their
-  // real reasoning controls and settings/model menus.
-  function isFirefoxAndroidReasoningInteraction(target) {
-    if (!IS_FIREFOX_ANDROID) return true;
-    if (!(target instanceof Element)) return false;
-    if (target.closest(THINKING_EFFORT_EXACT_CONTROL_SELECTOR + ', ' +
-        THINKING_EFFORT_EXACT_ROOT_SELECTOR)) return true;
-    if (isThinkingEffortTriggerControl(target)) return true;
-
-    const control = target.closest(
-      'button, [role="button"], [role="menuitem"], [role="option"], ' +
-      '[role="radio"], [role="slider"], input[type="range"]'
-    );
-    if (control instanceof Element) {
-      if (control.matches(THINKING_EFFORT_SLIDER_SELECTOR) && isThinkingEffortSlider(control)) return true;
-      const label = normalizeText([
-        control.textContent || '', control.getAttribute('aria-label') || '',
-        control.getAttribute('title') || ''
-      ].join(' '));
-      if (/^(instant|välitön|valiton|pro)$/i.test(label)) {
-        const menu = control.closest(THINKING_EFFORT_POPUP_SELECTOR);
-        if (menu) return true;
-      }
-    }
-
-    // Current mobile UI may draw the reasoning selector as a custom slider with
-    // no role=slider element. Accept its *small* popup only if that popup clearly
-    // contains reasoning-specific terms, not a normal attachments popup.
-    let node = target;
-    for (let depth = 0; node && depth < 6 && node !== document.body; depth += 1, node = node.parentElement) {
-      if (!(node instanceof Element)) break;
-      if (node.matches(THINKING_EFFORT_EXACT_CONTROL_SELECTOR + ', ' +
-          THINKING_EFFORT_EXACT_ROOT_SELECTOR)) return true;
-      if (!node.matches(THINKING_EFFORT_POPUP_SELECTOR)) continue;
-      const content = normalizeText(node.textContent);
-      if (content.length > 650) continue;
-      if (THINKING_EFFORT_CONTEXT_TERMS.some(term => content.includes(term))) return true;
-      for (const slider of node.querySelectorAll(THINKING_EFFORT_SLIDER_SELECTOR)) {
-        if (isThinkingEffortSlider(slider)) return true;
-      }
-    }
-    return false;
-  }
-
-  function installThinkingEffortEdgeLock() {
-    installExactReasoningStateObserver();
-
-    const fromTwoStopWidget = event => event.target instanceof Element &&
-      Boolean(event.target.closest('[' + BRAVEFOX_TWO_STOP_ATTR + ']'));
-
-    const cancelBlockedEdgeInteraction = event => {
-      try { event.preventDefault(); } catch {}
-      try { event.stopPropagation(); } catch {}
-      try { event.stopImmediatePropagation(); } catch {}
-    };
-
-    const scheduleRepair = slider => {
-      if (!(slider instanceof Element)) return;
-      queueMicrotask(() => enforceThinkingEffortSliderEdges(slider));
-      window.setTimeout(() => enforceThinkingEffortSliderEdges(slider), 40);
-    };
-
-    const pointerTargetsBlockedEdge = (slider, clientX) => {
-      return thinkingEffortPointerTargetsInstant(slider, clientX) ||
-        thinkingEffortPointerTargetsPro(slider, clientX);
-    };
-
-    document.addEventListener('pointerdown', event => {
-      if (fromTwoStopWidget(event)) return;
-      if (!isFirefoxAndroidReasoningInteraction(event.target)) return;
-      if (thinkingEffortVisualRepairing) return;
-
-      const exactControl = getExactReasoningControl(event.target, false);
-      if (exactControl) {
-        const exactRoot = getExactReasoningPowerRoot(exactControl);
-        const target = event.target instanceof Element ? event.target : null;
-        if (exactRoot && target && (exactRoot === target || exactRoot.contains(target))) {
-          activeExactReasoningControl = exactControl;
-          activeExactReasoningPointerId = Number.isFinite(event.pointerId) ? event.pointerId : null;
-          if (exactReasoningPointerTargetsForbidden(exactControl, event.clientX, target)) {
-            cancelBlockedEdgeInteraction(event);
-            enforceExactReasoningFloor(exactControl);
-            return;
-          }
-          exactControl.setAttribute(BRAVEFOX_NATIVE_TWO_STOP_DRAG_ATTR, 'true');
-        }
-      }
-
-      if (thinkingEffortVisualPointerTargetsInstant(event)) {
-        cancelBlockedEdgeInteraction(event);
-        window.setTimeout(() => enforceThinkingEffortVisualPopup(event.target, false), 0);
-        return;
-      }
-
-      if (isBlockedThinkingEffortTierControl(event.target)) {
-        cancelBlockedEdgeInteraction(event);
-        window.setTimeout(() => enforceThinkingEffortEdges(document), 0);
-        return;
-      }
-
-      const slider = findThinkingEffortSliderForEvent(event, false);
-      if (!slider) return;
-
-      activeThinkingEffortSlider = slider;
-      activeThinkingEffortPointerId = Number.isFinite(event.pointerId) ? event.pointerId : null;
-
-      if (pointerTargetsBlockedEdge(slider, event.clientX)) {
-        cancelBlockedEdgeInteraction(event);
-        scheduleRepair(slider);
-      }
-    }, true);
-
-    document.addEventListener('pointermove', event => {
-      if (fromTwoStopWidget(event)) return;
-      if (!activeExactReasoningControl && !activeThinkingEffortSlider &&
-          !isFirefoxAndroidReasoningInteraction(event.target)) return;
-      const exactControl = activeExactReasoningControl;
-      if (exactControl?.isConnected) {
-        if (
-          activeExactReasoningPointerId === null ||
-          event.pointerId === activeExactReasoningPointerId
-        ) {
-          if (exactReasoningPointerTargetsForbidden(exactControl, event.clientX)) {
-            cancelBlockedEdgeInteraction(event);
-            enforceExactReasoningFloor(exactControl);
-            return;
-          }
-        }
-      }
-
-      const slider = activeThinkingEffortSlider;
-      if (!slider?.isConnected) return;
-      if (activeThinkingEffortPointerId !== null && event.pointerId !== activeThinkingEffortPointerId) return;
-      if (!pointerTargetsBlockedEdge(slider, event.clientX)) return;
-
-      cancelBlockedEdgeInteraction(event);
-      scheduleRepair(slider);
-    }, true);
-
-    const finishPointerInteraction = event => {
-      if (fromTwoStopWidget(event)) return;
-      if (!activeExactReasoningControl && !activeThinkingEffortSlider &&
-          !isFirefoxAndroidReasoningInteraction(event.target)) return;
-      const exactControl = activeExactReasoningControl;
-      if (
-        exactControl?.isConnected &&
-        Number.isFinite(event.clientX) &&
-        exactReasoningPointerTargetsForbidden(exactControl, event.clientX)
-      ) {
-        cancelBlockedEdgeInteraction(event);
-        enforceExactReasoningFloor(exactControl);
-      }
-      exactControl?.removeAttribute?.(BRAVEFOX_NATIVE_TWO_STOP_DRAG_ATTR);
-      activeExactReasoningControl = null;
-      activeExactReasoningPointerId = null;
-
-      const slider = activeThinkingEffortSlider;
-      if (slider?.isConnected && Number.isFinite(event.clientX) && pointerTargetsBlockedEdge(slider, event.clientX)) {
-        cancelBlockedEdgeInteraction(event);
-        scheduleRepair(slider);
-      }
-      activeThinkingEffortSlider = null;
-      activeThinkingEffortPointerId = null;
-      window.setTimeout(() => enforceThinkingEffortVisualPopup(event.target, false), 0);
-      window.setTimeout(() => enforceThinkingEffortVisualPopup(event.target, false), 50);
-    };
-
-    document.addEventListener('pointerup', finishPointerInteraction, true);
-    document.addEventListener('pointercancel', finishPointerInteraction, true);
-
-    document.addEventListener('click', event => {
-      if (fromTwoStopWidget(event)) return;
-      const forbiddenWorkBranch = event.target instanceof Element ?
-        event.target.closest('[' + BRAVEFOX_WORK_BRANCH_HIDDEN_ATTR + '="true"]') : null;
-      if (forbiddenWorkBranch) { cancelBlockedEdgeInteraction(event); return; }
-      const forbiddenModelChoice = event.target instanceof Element ?
-        event.target.closest('[data-bravefox-forbidden-model-choice="true"]') : null;
-      if (forbiddenModelChoice) { cancelBlockedEdgeInteraction(event); return; }
-      if (!isFirefoxAndroidReasoningInteraction(event.target)) return;
-      if (thinkingEffortVisualRepairing) return;
-
-      const exactControl = getExactReasoningControl(event.target, false);
-      if (exactControl) {
-        const exactRoot = getExactReasoningPowerRoot(exactControl);
-        const target = event.target instanceof Element ? event.target : null;
-        if (
-          exactRoot &&
-          target &&
-          (exactRoot === target || exactRoot.contains(target)) &&
-          Number.isFinite(event.clientX) &&
-          exactReasoningPointerTargetsForbidden(exactControl, event.clientX, target)
-        ) {
-          cancelBlockedEdgeInteraction(event);
-          enforceExactReasoningFloor(exactControl);
-          return;
-        }
-      }
-
-      if (thinkingEffortVisualPointerTargetsInstant(event)) {
-        cancelBlockedEdgeInteraction(event);
-        window.setTimeout(() => enforceThinkingEffortVisualPopup(event.target, false), 0);
-        return;
-      }
-
-      if (isBlockedThinkingEffortTierControl(event.target)) {
-        cancelBlockedEdgeInteraction(event);
-        enforceThinkingEffortEdges(document);
-        return;
-      }
-
-      if (isThinkingEffortTriggerControl(event.target)) {
-        for (const delay of [0, 40, 100, 180, 320]) {
-          window.setTimeout(() => {
-            enforceAllExactReasoningControls(document);
-            enforceThinkingEffortEdges(document);
-            enforceThinkingEffortVisualPopup(document.activeElement);
-          }, delay);
-        }
-      }
-
-      const slider = findThinkingEffortSliderForEvent(event, false);
-      if (!slider || !Number.isFinite(event.clientX)) return;
-      if (!pointerTargetsBlockedEdge(slider, event.clientX)) return;
-
-      cancelBlockedEdgeInteraction(event);
-      scheduleRepair(slider);
-    }, true);
-
-    document.addEventListener('keydown', event => {
-      if (fromTwoStopWidget(event)) return;
-      if (!isFirefoxAndroidReasoningInteraction(event.target)) return;
-      const exactControl = getExactReasoningControl(event.target, false);
-      if (exactControl) {
-        const value = readExactReasoningValue(exactControl);
-        const key = String(event.key || '');
-
-        if (key === 'Home') {
-          cancelBlockedEdgeInteraction(event);
-          enforceExactReasoningFloor(exactControl);
-          return;
-        }
-        if (Number(getExactReasoningState(exactControl)?.getAttribute('aria-valuemax')) === 3 &&
-            (key === 'End' || ((key === 'ArrowRight' || key === 'ArrowUp' || key === 'PageUp') && value >= 2))) {
-          cancelBlockedEdgeInteraction(event);
-          enforceExactReasoningFloor(exactControl);
-          return;
-        }
-
-        if (
-          (key === 'ArrowLeft' || key === 'ArrowDown' || key === 'PageDown') &&
-          Number.isFinite(value) &&
-          value <= 1
-        ) {
-          cancelBlockedEdgeInteraction(event);
-          enforceExactReasoningFloor(exactControl);
-          return;
-        }
-      }
-
-      if (
-        (event.key === 'Enter' || event.key === ' ') &&
-        isBlockedThinkingEffortTierControl(event.target)
-      ) {
-        cancelBlockedEdgeInteraction(event);
-        enforceThinkingEffortEdges(document);
-        return;
-      }
-
-      if ((event.key === 'Enter' || event.key === ' ') && isThinkingEffortTriggerControl(event.target)) {
-        for (const delay of [0, 40, 100, 180, 320]) {
-          window.setTimeout(() => {
-            enforceAllExactReasoningControls(document);
-            enforceThinkingEffortEdges(document);
-            enforceThinkingEffortVisualPopup(document.activeElement);
-          }, delay);
-        }
-      }
-
-      const slider = findThinkingEffortSliderForEvent(event, false);
-      if (!slider) return;
-
-      const key = String(event.key || '');
-      if (key === 'Home') {
-        cancelBlockedEdgeInteraction(event);
-        scheduleRepair(slider);
-        return;
-      }
-
-      if (key === 'End' && sliderHasProTierSignal(slider)) {
-        cancelBlockedEdgeInteraction(event);
-        scheduleRepair(slider);
-        return;
-      }
-
-      if (key === 'ArrowLeft' || key === 'ArrowDown' || key === 'PageDown') {
-        if (isThinkingEffortAtOrBelowMedium(slider)) {
-          cancelBlockedEdgeInteraction(event);
-          scheduleRepair(slider);
-          return;
-        }
-        scheduleRepair(slider);
-        return;
-      }
-
-      if (key === 'ArrowRight' || key === 'ArrowUp' || key === 'PageUp') {
-        if (isThinkingEffortAtOrAbovePrePro(slider)) {
-          cancelBlockedEdgeInteraction(event);
-          scheduleRepair(slider);
-          return;
-        }
-        scheduleRepair(slider);
-      }
-    }, true);
-
-    for (const eventName of ['input', 'change', 'focusin']) {
-      document.addEventListener(eventName, event => {
-        if (fromTwoStopWidget(event)) return;
-        if (!isFirefoxAndroidReasoningInteraction(event.target)) return;
-        const exactControl = getExactReasoningControl(event.target, false);
-        if (exactControl && isExactReasoningInstant(exactControl)) {
-          if (eventName !== 'focusin') cancelBlockedEdgeInteraction(event);
-          enforceExactReasoningFloor(exactControl);
-        }
-
-        const slider = findThinkingEffortSliderForEvent(event, false);
-        if (!slider) return;
-        if (eventName !== 'focusin' && (isThinkingEffortInstant(slider) || isThinkingEffortPro(slider))) {
-          cancelBlockedEdgeInteraction(event);
-        }
-        scheduleRepair(slider);
-      }, true);
-    }
-  }
-
-  function isThinkingEffortTriggerControl(target) {
-    if (!(target instanceof Element)) return false;
-    const control = target.closest('button, [role="button"], [aria-haspopup="menu"], [aria-haspopup="listbox"]');
-    if (!control) return false;
-    const context = normalizeText([
-      control.textContent || '',
-      control.getAttribute('aria-label') || '',
-      control.getAttribute('title') || ''
-    ].join(' '));
-    return THINKING_EFFORT_CONTEXT_TERMS.some(term => context.includes(term));
-  }
-
-  function getThinkingEffortSliderCandidates(scope = document) {
-    const result = [];
-    if (scope instanceof Element && scope.matches?.(THINKING_EFFORT_SLIDER_SELECTOR)) result.push(scope);
-    if (typeof scope?.querySelectorAll === 'function') {
-      for (const slider of scope.querySelectorAll(THINKING_EFFORT_SLIDER_SELECTOR)) result.push(slider);
-    }
-    return result;
   }
 
   function getThinkingEffortLabel(slider) {
@@ -7009,607 +5656,6 @@
     }
 
     return '';
-  }
-
-  function isThinkingEffortSlider(slider) {
-    if (!(slider instanceof Element) || !slider.matches?.(THINKING_EFFORT_SLIDER_SELECTOR)) return false;
-
-    const ownContext = normalizeText([
-      slider.getAttribute('aria-label') || '',
-      slider.getAttribute('aria-valuetext') || '',
-      slider.getAttribute('title') || '',
-      slider.getAttribute('name') || ''
-    ].join(' '));
-    if (THINKING_EFFORT_CONTEXT_TERMS.some(term => ownContext.includes(term))) return true;
-    if (getThinkingEffortLabel(slider)) return true;
-
-    let node = slider.parentElement;
-    for (let depth = 0; node && depth < 6; depth += 1, node = node.parentElement) {
-      const context = normalizeText(node.textContent);
-      if (!context || context.length > 240) continue;
-      if (THINKING_EFFORT_CONTEXT_TERMS.some(term => context.includes(term))) return true;
-    }
-
-    return false;
-  }
-
-  function isThinkingEffortSliderVisible(slider) {
-    if (!(slider instanceof Element) || !slider.isConnected) return false;
-    const rect = slider.getBoundingClientRect?.();
-    if (!rect || rect.width <= 0 || rect.height <= 0) return false;
-
-    try {
-      const style = window.getComputedStyle(slider);
-      return style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0';
-    } catch {
-      return true;
-    }
-  }
-
-  function findThinkingEffortSliderInContainer(container) {
-    if (!(container instanceof Element)) return null;
-
-    if (
-      container.matches?.(THINKING_EFFORT_SLIDER_SELECTOR) &&
-      isThinkingEffortSlider(container)
-    ) {
-      return container;
-    }
-
-    for (const slider of container.querySelectorAll(THINKING_EFFORT_SLIDER_SELECTOR)) {
-      if (!isThinkingEffortSliderVisible(slider)) continue;
-      if (isThinkingEffortSlider(slider)) return slider;
-    }
-
-    return null;
-  }
-
-  function isBlockedThinkingEffortTierControl(target) {
-    if (!(target instanceof Element)) return false;
-
-    const control = target.closest(
-      'button, [role="button"], [role="menuitem"], [role="option"], [role="radio"]'
-    );
-    if (!(control instanceof Element)) return false;
-
-    const label = normalizeText([
-      control.textContent || '',
-      control.getAttribute('aria-label') || '',
-      control.getAttribute('title') || '',
-      control.getAttribute('aria-valuetext') || ''
-    ].join(' '));
-
-    const words = label.split(/[^a-z0-9äöå]+/).filter(Boolean);
-    const instant = words.some(word => THINKING_EFFORT_INSTANT_LABELS.has(word));
-    const pro = words.some(word => THINKING_EFFORT_PRO_LABELS.has(word));
-
-    if (!instant && !pro) return false;
-
-    // Avoid blocking unrelated words elsewhere on the page. Require either an open
-    // picker/popover context or nearby reasoning-effort terminology/slider.
-    let node = control;
-    for (let depth = 0; node && depth < 7; depth += 1, node = node.parentElement) {
-      const context = normalizeText(node.textContent);
-      const hasReasoningContext =
-        THINKING_EFFORT_CONTEXT_TERMS.some(term => context.includes(term));
-      const hasSlider = Boolean(node.querySelector?.(THINKING_EFFORT_SLIDER_SELECTOR));
-      const popupLike = node.matches?.(THINKING_EFFORT_POPUP_SELECTOR);
-
-      if (hasReasoningContext || hasSlider || popupLike) return true;
-    }
-
-    return false;
-  }
-
-  function getThinkingEffortTierFromText(value) {
-    const words = normalizeText(value).split(/[^a-z0-9äöå]+/).filter(Boolean);
-    if (words.some(word => THINKING_EFFORT_INSTANT_LABELS.has(word))) return 'instant';
-    if (words.some(word => THINKING_EFFORT_MEDIUM_LABELS.has(word))) return 'medium';
-    if (words.some(word => THINKING_EFFORT_HIGH_LABELS.has(word))) return 'high';
-    if (words.some(word => THINKING_EFFORT_PRO_LABELS.has(word))) return 'pro';
-    return '';
-  }
-
-  function getThinkingEffortPopupTier(container) {
-    if (!(container instanceof Element)) return '';
-
-    for (const element of container.querySelectorAll('span, div, p, button')) {
-      if (element.children.length !== 0) continue;
-      const tier = getThinkingEffortTierFromText(element.textContent);
-      if (tier) return tier;
-    }
-
-    return getThinkingEffortTierFromText(container.textContent);
-  }
-
-  function findThinkingEffortVisualTrack(container, preferredTarget = null) {
-    if (!(container instanceof Element)) return null;
-    const containerRect = container.getBoundingClientRect?.();
-    if (!containerRect || containerRect.width < 120 || containerRect.height <= 0) return null;
-
-    const candidates = [];
-    const add = element => {
-      if (!(element instanceof HTMLElement) || !element.isConnected) return;
-      const rect = element.getBoundingClientRect?.();
-      if (!rect || rect.width < 120 || rect.width > Math.max(520, containerRect.width + 12)) return;
-      if (rect.height < 4 || rect.height > 44) return;
-      if ((rect.width / Math.max(1, rect.height)) < 4.5) return;
-      if (normalizeText(element.textContent).length > 2) return;
-      candidates.push({ element, rect });
-    };
-
-    if (preferredTarget instanceof Element) {
-      let node = preferredTarget;
-      for (let depth = 0; node && depth < 7; depth += 1, node = node.parentElement) {
-        if (node === container) break;
-        add(node);
-      }
-    }
-
-    for (const element of container.querySelectorAll('div, span, button, [role="slider"], input[type="range"]')) {
-      add(element);
-    }
-
-    candidates.sort((a, b) => {
-      const aScore = a.rect.width - (a.rect.height * 5);
-      const bScore = b.rect.width - (b.rect.height * 5);
-      return bScore - aScore;
-    });
-    return candidates[0]?.element || null;
-  }
-
-  function findThinkingEffortVisualPopup(target = null, allowGlobalFallback = true) {
-    const inspect = element => {
-      if (!(element instanceof HTMLElement) || !element.isConnected) return null;
-      const rect = element.getBoundingClientRect?.();
-      if (!rect || rect.width < 140 || rect.width > 520 || rect.height < 45 || rect.height > 260) {
-        return null;
-      }
-      const tier = getThinkingEffortPopupTier(element);
-      if (!tier) return null;
-      const track = findThinkingEffortVisualTrack(element, target);
-      if (!track) return null;
-      return element;
-    };
-
-    if (target instanceof Element) {
-      let node = target;
-      for (let depth = 0; node && depth < 9; depth += 1, node = node.parentElement) {
-        const found = inspect(node);
-        if (found) return found;
-      }
-    }
-
-    if (!allowGlobalFallback) return null;
-
-    // Small, visible popovers only. This intentionally avoids scanning large page
-    // regions whose prose may happen to contain the words Instant/Medium/High.
-    for (const candidate of document.querySelectorAll(
-      '[role="dialog"], [role="menu"], [role="listbox"], [data-state="open"], div'
-    )) {
-      if (!(candidate instanceof HTMLElement)) continue;
-      if (!isElementActuallyVisible(candidate)) continue;
-      const found = inspect(candidate);
-      if (found) return found;
-    }
-
-    return null;
-  }
-
-  function getThinkingEffortVisualTrackRectForEvent(event) {
-    const target = event?.target instanceof Element ? event.target : null;
-    const popup = findThinkingEffortVisualPopup(target, false);
-    if (!popup || popup.querySelector('[' + BRAVEFOX_TWO_STOP_NATIVE_ATTR + '="true"]')) return null;
-    // Once a real native slider is mapped to Medium/High, the older visual
-    // heuristic must not treat its legitimate left stop as Instant.
-
-    const track = findThinkingEffortVisualTrack(popup, target);
-    if (!(track instanceof HTMLElement)) return null;
-    const rect = track.getBoundingClientRect?.();
-    if (!rect || rect.width <= 0) return null;
-    return { popup, track, rect };
-  }
-
-  function thinkingEffortVisualPointerTargetsInstant(event) {
-    if (!Number.isFinite(event?.clientX)) return false;
-    const visual = getThinkingEffortVisualTrackRectForEvent(event);
-    if (!visual) return false;
-    const fraction = Math.max(0, Math.min(1, (event.clientX - visual.rect.left) / visual.rect.width));
-    return fraction <= THINKING_EFFORT_VISUAL_INSTANT_CUTOFF;
-  }
-
-  function dispatchThinkingEffortTrackPoint(track, fraction) {
-    if (!(track instanceof HTMLElement) || !track.isConnected) return false;
-    const rect = track.getBoundingClientRect?.();
-    if (!rect || rect.width <= 0 || rect.height <= 0) return false;
-
-    const clientX = rect.left + (rect.width * fraction);
-    const clientY = rect.top + (rect.height / 2);
-    const eventInit = {
-      bubbles: true,
-      cancelable: true,
-      composed: true,
-      clientX,
-      clientY,
-      button: 0,
-      buttons: 1
-    };
-
-    thinkingEffortVisualRepairing = true;
-    try {
-      if (typeof PointerEvent === 'function') {
-        track.dispatchEvent(new PointerEvent('pointerdown', { ...eventInit, pointerId: 1, pointerType: 'mouse' }));
-        track.dispatchEvent(new PointerEvent('pointerup', { ...eventInit, pointerId: 1, pointerType: 'mouse', buttons: 0 }));
-      }
-      track.dispatchEvent(new MouseEvent('mousedown', eventInit));
-      track.dispatchEvent(new MouseEvent('mouseup', { ...eventInit, buttons: 0 }));
-      track.dispatchEvent(new MouseEvent('click', { ...eventInit, buttons: 0 }));
-      return true;
-    } catch {
-      return false;
-    } finally {
-      window.setTimeout(() => { thinkingEffortVisualRepairing = false; }, 20);
-    }
-  }
-
-  function isFinnishThinkingEffortUi(popup = null) {
-    if (/^fi(?:-|$)/i.test(String(document.documentElement.lang || ''))) return true;
-
-    let node = popup instanceof Element ? popup : null;
-    for (let depth = 0; node && depth < 5; depth += 1, node = node.parentElement) {
-      const context = normalizeText(node.textContent);
-      if (context.includes('päättelypanostus') || context.includes('paattelypanostus')) return true;
-    }
-
-    return false;
-  }
-
-  function repairThinkingEffortPopupLocalization(popup) {
-    if (!(popup instanceof Element) || !popup.isConnected || !isFinnishThinkingEffortUi(popup)) {
-      return false;
-    }
-
-    const replacements = new Map([
-      ['instant', 'Välitön'],
-      ['medium', 'Keskitaso'],
-      ['high', 'Korkea']
-    ]);
-    const walker = document.createTreeWalker(popup, NodeFilter.SHOW_TEXT);
-    let changed = false;
-    let node = walker.nextNode();
-
-    while (node) {
-      const value = String(node.nodeValue || '');
-      const match = value.match(/^(\s*)(instant|medium|high)(\s*)$/i);
-      if (match) {
-        const replacement = replacements.get(match[2].toLowerCase());
-        if (replacement) {
-          node.nodeValue = `${match[1]}${replacement}${match[3]}`;
-          changed = true;
-        }
-      }
-      node = walker.nextNode();
-    }
-
-    return changed;
-  }
-
-  function enforceThinkingEffortVisualPopup(target = null, allowGlobalFallback = true) {
-    const popup = findThinkingEffortVisualPopup(
-      target instanceof Element ? target : null,
-      allowGlobalFallback
-    );
-    if (!popup) return false;
-    if (popup.querySelector('[' + BRAVEFOX_TWO_STOP_NATIVE_ATTR + '="true"]')) return false;
-
-    const tier = getThinkingEffortPopupTier(popup);
-    repairThinkingEffortPopupLocalization(popup);
-    if (tier !== 'instant') return false;
-
-    const track = findThinkingEffortVisualTrack(popup, target instanceof Element ? target : null);
-    if (!track) return false;
-
-    // Aim squarely at an interior stop. This is a fallback for revamp variants that
-    // render a visual track but expose no usable role=slider/range state to BraveFox.
-    const repaired = dispatchThinkingEffortTrackPoint(track, 0.50);
-    if (repaired) {
-      for (const delay of [0, 40, 100, 180]) {
-        window.setTimeout(() => repairThinkingEffortPopupLocalization(popup), delay);
-      }
-    }
-    return repaired;
-  }
-
-  function findThinkingEffortSliderForEvent(event, allowGlobalFallback = true) {
-    const path = typeof event?.composedPath === 'function' ? event.composedPath() : [];
-    const seen = new Set();
-
-    const inspect = node => {
-      if (!(node instanceof Element) || seen.has(node)) return null;
-      seen.add(node);
-      return findThinkingEffortSliderInContainer(node);
-    };
-
-    for (let i = 0; i < path.length && i < 10; i += 1) {
-      const found = inspect(path[i]);
-      if (found) return found;
-    }
-
-    const target = event?.target instanceof Element ? event.target : null;
-    if (target) {
-      const direct = inspect(target);
-      if (direct) return direct;
-
-      // New picker: the visual track can be a sibling of the role=slider thumb.
-      // Search the surrounding popup/menu instead of assuming the event path crosses
-      // the slider element itself.
-      let node = target.parentElement;
-      for (let depth = 0; node && depth < 9; depth += 1, node = node.parentElement) {
-        const found = inspect(node);
-        if (found) return found;
-
-        if (node.matches?.(THINKING_EFFORT_POPUP_SELECTOR)) {
-          const popupSlider = findThinkingEffortSliderInContainer(node);
-          if (popupSlider) return popupSlider;
-        }
-      }
-    }
-
-    if (!allowGlobalFallback) return null;
-
-    // Final fallback: if exactly one visible reasoning-effort slider exists in the
-    // open UI, it is the picker being interacted with.
-    const visible = getThinkingEffortSliderCandidates(document)
-      .filter(isThinkingEffortSliderVisible)
-      .filter(isThinkingEffortSlider);
-
-    return visible.length === 1 ? visible[0] : null;
-  }
-
-  function readThinkingEffortRange(slider) {
-    if (!(slider instanceof Element)) return null;
-    const read = (attr, fallback) => {
-      const raw = slider.getAttribute(attr);
-      const value = raw === null || raw === '' ? Number(fallback) : Number(raw);
-      return Number.isFinite(value) ? value : NaN;
-    };
-
-    const min = read('aria-valuemin', slider instanceof HTMLInputElement ? slider.min : NaN);
-    const max = read('aria-valuemax', slider instanceof HTMLInputElement ? slider.max : NaN);
-    const now = read('aria-valuenow', slider instanceof HTMLInputElement ? slider.value : NaN);
-    if (!Number.isFinite(min) || !Number.isFinite(max) || !Number.isFinite(now) || max <= min) return null;
-
-    return { min, max, now, medium: min + ((max - min) / 2) };
-  }
-
-  function getThinkingEffortInputStep(slider, range) {
-    if (!(slider instanceof HTMLInputElement) || slider.type !== 'range' || !range) return NaN;
-    const raw = String(slider.step || '').trim().toLowerCase();
-    if (raw && raw !== 'any') {
-      const value = Number(raw);
-      if (Number.isFinite(value) && value > 0) return value;
-    }
-    return 1;
-  }
-
-  function isThinkingEffortInstant(slider) {
-    if (!isThinkingEffortSlider(slider)) return false;
-    if (slider.hasAttribute(BRAVEFOX_TWO_STOP_NATIVE_ATTR) ||
-        slider.closest('[' + BRAVEFOX_TWO_STOP_NATIVE_ATTR + ']')) {
-      // Trust native numeric state even if an old ARIA label hasn't hydrated.
-      const range = readThinkingEffortRange(slider);
-      if (range) return range.now === range.min;
-    }
-    const label = getThinkingEffortLabel(slider);
-    if (label === 'instant') return true;
-    if (label === 'medium' || label === 'high' || label === 'pro') return false;
-    const range = readThinkingEffortRange(slider);
-    if (range) return range.now <= range.min + ((range.max - range.min) * 0.125);
-    return false;
-  }
-
-  function isThinkingEffortPro(slider) {
-    if (!isThinkingEffortSlider(slider)) return false;
-    if (slider.hasAttribute(BRAVEFOX_TWO_STOP_NATIVE_ATTR) ||
-        slider.closest('[' + BRAVEFOX_TWO_STOP_NATIVE_ATTR + ']')) {
-      const range = readThinkingEffortRange(slider);
-      if (range) return range.max >= 3 && range.now === range.max;
-    }
-    const label = getThinkingEffortLabel(slider);
-    if (label === 'pro') return true;
-    if (label === 'instant' || label === 'medium' || label === 'high') return false;
-    if (!sliderHasProTierSignal(slider)) return false;
-    const range = readThinkingEffortRange(slider);
-    if (range) return range.now >= range.max - ((range.max - range.min) * 0.125);
-    return false;
-  }
-
-  function isThinkingEffortAtOrBelowMedium(slider) {
-    if (!isThinkingEffortSlider(slider)) return false;
-    const range = readThinkingEffortRange(slider);
-    if (range) return range.now <= range.medium + ((range.max - range.min) * 0.08);
-    const label = getThinkingEffortLabel(slider);
-    return label === 'instant' || label === 'medium';
-  }
-
-  function isThinkingEffortAtOrAbovePrePro(slider) {
-    if (!isThinkingEffortSlider(slider) || !sliderHasProTierSignal(slider)) return false;
-    const range = readThinkingEffortRange(slider);
-    if (range) {
-      const step = getThinkingEffortInputStep(slider, range);
-      if (Number.isFinite(step) && step > 0) return range.now >= range.max - step - 1e-9;
-      return range.now >= range.max - ((range.max - range.min) * 0.34);
-    }
-    return isThinkingEffortPro(slider);
-  }
-
-  function sliderHasProTierSignal(slider) {
-    if (!(slider instanceof Element)) return false;
-
-    const ownValues = [
-      slider.getAttribute('aria-valuetext'),
-      slider.getAttribute('aria-label'),
-      slider.getAttribute('title'),
-      slider.getAttribute('name')
-    ];
-    for (const value of ownValues) {
-      const words = normalizeText(value).split(/[^a-z0-9äöå]+/).filter(Boolean);
-      if (words.some(word => THINKING_EFFORT_PRO_LABELS.has(word))) return true;
-    }
-
-    let node = slider.parentElement;
-    for (let depth = 0; node && depth < 6; depth += 1, node = node.parentElement) {
-      const context = normalizeText(node.textContent);
-      if (context && context.length <= 240) {
-        const words = context.split(/[^a-z0-9äöå]+/).filter(Boolean);
-        if (words.some(word => THINKING_EFFORT_PRO_LABELS.has(word))) return true;
-      }
-
-      if (typeof node.querySelectorAll === 'function') {
-        for (const element of node.querySelectorAll('[aria-label], [title]')) {
-          const words = normalizeText([
-            element.getAttribute('aria-label') || '',
-            element.getAttribute('title') || ''
-          ].join(' ')).split(/[^a-z0-9äöå]+/).filter(Boolean);
-          if (words.some(word => THINKING_EFFORT_PRO_LABELS.has(word))) return true;
-        }
-      }
-    }
-
-    const range = readThinkingEffortRange(slider);
-    if (!range) return false;
-
-    if (slider instanceof HTMLInputElement && slider.type === 'range') {
-      const step = getThinkingEffortInputStep(slider, range);
-      if (Number.isFinite(step) && step > 0) {
-        const stops = Math.round((range.max - range.min) / step) + 1;
-        if (stops >= 4 && stops <= 8) return true;
-      }
-    }
-
-    const span = range.max - range.min;
-    return Number.isInteger(range.min) && Number.isInteger(range.max) && span >= 3 && span <= 7;
-  }
-
-  function getThinkingEffortInteractionRect(slider) {
-    if (!(slider instanceof Element)) return null;
-    const sliderRect = slider.getBoundingClientRect?.();
-    if (sliderRect && sliderRect.width >= 120 && sliderRect.height > 0 && sliderRect.height <= 70) return sliderRect;
-
-    let node = slider.parentElement;
-    for (let depth = 0; node && depth < 6; depth += 1, node = node.parentElement) {
-      const rect = node.getBoundingClientRect?.();
-      if (!rect || rect.width < 120 || rect.height <= 0 || rect.height > 70) continue;
-      return rect;
-    }
-    return sliderRect || null;
-  }
-
-  function thinkingEffortPointerTargetsInstant(slider, clientX) {
-    if (!isThinkingEffortSlider(slider) || !Number.isFinite(clientX)) return false;
-    const rect = getThinkingEffortInteractionRect(slider);
-    if (!rect || rect.width <= 0) return false;
-    const fraction = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    return fraction <= THINKING_EFFORT_INSTANT_CUTOFF;
-  }
-
-  function thinkingEffortPointerTargetsPro(slider, clientX) {
-    if (!isThinkingEffortSlider(slider) || !sliderHasProTierSignal(slider) || !Number.isFinite(clientX)) return false;
-    const rect = getThinkingEffortInteractionRect(slider);
-    if (!rect || rect.width <= 0) return false;
-    const fraction = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    return fraction >= THINKING_EFFORT_PRO_CUTOFF;
-  }
-
-  function enforceThinkingEffortSliderFloor(slider) {
-    if (!slider?.isConnected || !isThinkingEffortSlider(slider) || !isThinkingEffortInstant(slider)) return false;
-    if (thinkingEffortRepairing.has(slider)) return true;
-
-    thinkingEffortRepairing.add(slider);
-    try {
-      if (slider instanceof HTMLInputElement && slider.type === 'range') {
-        const range = readThinkingEffortRange(slider);
-        if (!range) return false;
-        const valueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-        if (valueSetter) valueSetter.call(slider, String(range.medium));
-        else slider.value = String(range.medium);
-        slider.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }));
-        slider.dispatchEvent(new Event('change', { bubbles: true, cancelable: true }));
-        return true;
-      }
-
-      try { slider.focus({ preventScroll: true }); } catch { try { slider.focus(); } catch {} }
-      slider.dispatchEvent(new KeyboardEvent('keydown', {
-        key: 'ArrowRight', code: 'ArrowRight', bubbles: true, cancelable: true
-      }));
-      slider.dispatchEvent(new KeyboardEvent('keyup', {
-        key: 'ArrowRight', code: 'ArrowRight', bubbles: true, cancelable: true
-      }));
-
-      // React/Radix can commit the aria value one render later. Re-check once after
-      // that render and nudge again only if the control is still on Instant.
-      window.setTimeout(() => {
-        if (!slider.isConnected || !isThinkingEffortInstant(slider)) return;
-        try { slider.focus({ preventScroll: true }); } catch {}
-        slider.dispatchEvent(new KeyboardEvent('keydown', {
-          key: 'ArrowRight', code: 'ArrowRight', bubbles: true, cancelable: true
-        }));
-        slider.dispatchEvent(new KeyboardEvent('keyup', {
-          key: 'ArrowRight', code: 'ArrowRight', bubbles: true, cancelable: true
-        }));
-      }, 30);
-
-      return true;
-    } finally {
-      window.setTimeout(() => thinkingEffortRepairing.delete(slider), 80);
-    }
-  }
-
-  function enforceThinkingEffortSliderCeiling(slider) {
-    if (!slider?.isConnected || !isThinkingEffortSlider(slider) || !isThinkingEffortPro(slider)) return false;
-    if (thinkingEffortRepairing.has(slider)) return true;
-
-    thinkingEffortRepairing.add(slider);
-    try {
-      if (slider instanceof HTMLInputElement && slider.type === 'range') {
-        const range = readThinkingEffortRange(slider);
-        if (!range) return false;
-        const step = getThinkingEffortInputStep(slider, range);
-        const previousValue = Number.isFinite(step) && step > 0
-          ? Math.max(range.min, range.max - step)
-          : range.medium;
-        const valueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-        if (valueSetter) valueSetter.call(slider, String(previousValue));
-        else slider.value = String(previousValue);
-        slider.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }));
-        slider.dispatchEvent(new Event('change', { bubbles: true, cancelable: true }));
-        return true;
-      }
-
-      try { slider.focus({ preventScroll: true }); } catch { try { slider.focus(); } catch {} }
-      slider.dispatchEvent(new KeyboardEvent('keydown', {
-        key: 'ArrowLeft', code: 'ArrowLeft', bubbles: true, cancelable: true
-      }));
-      slider.dispatchEvent(new KeyboardEvent('keyup', {
-        key: 'ArrowLeft', code: 'ArrowLeft', bubbles: true, cancelable: true
-      }));
-      return true;
-    } finally {
-      window.setTimeout(() => thinkingEffortRepairing.delete(slider), 80);
-    }
-  }
-
-  function enforceThinkingEffortSliderEdges(slider) {
-    if (!slider?.isConnected || !isThinkingEffortSlider(slider)) return false;
-    if (isThinkingEffortInstant(slider)) return enforceThinkingEffortSliderFloor(slider);
-    if (isThinkingEffortPro(slider)) return enforceThinkingEffortSliderCeiling(slider);
-    return false;
-  }
-
-  function enforceThinkingEffortEdges(scope = document) {
-    for (const slider of getThinkingEffortSliderCandidates(scope)) {
-      enforceThinkingEffortSliderEdges(slider);
-    }
   }
 
   function isLikelyMenuTrigger(target) {
@@ -7850,6 +5896,22 @@
 
       escapeHatchObserver = new MutationObserver(mutations => {
         for (const mutation of mutations) {
+          // MutationObserver runs before paint, including for portalled submenus
+          // and rows that React relabels without replacing the element.
+          if (mutation.type === 'attributes' && ['role', 'aria-label', 'data-testid', 'aria-haspopup'].includes(mutation.attributeName)) {
+            filterModelChoice(mutation.target);
+            continue;
+          }
+          if (mutation.type !== 'attributes') {
+            const target = mutation.target instanceof Element ? mutation.target : mutation.target.parentElement;
+            filterModelChoice(target?.closest(MODEL_CHOICE_SELECTOR));
+            for (const removed of mutation.removedNodes) {
+              if (quickRows.has(removed) && !removed.isConnected) updateQuickModels(removed);
+            }
+            for (const added of mutation.addedNodes) {
+              if (added instanceof Element) filterModelChoices(added);
+            }
+          }
           if (mutation.type === 'attributes' && mutation.attributeName === 'aria-expanded') {
             collapseAnalysisActivityPanels(mutation.target);
             continue;
@@ -7954,11 +6016,6 @@
             if (node.matches?.('[role="menuitem"], [role="menu"], [role="dialog"]') ||
                 node.querySelector?.('[role="menuitem"], [role="menu"], [role="dialog"]')) {
               braveFoxHideWorkBranchItems(node);
-              braveFoxEnhanceLegacyVisualTwoStop(node);
-            }
-            if (node.matches?.(THINKING_EFFORT_EXACT_CONTROL_SELECTOR + ', [role="slider"], input[type="range"]') ||
-                node.querySelector?.(THINKING_EFFORT_EXACT_CONTROL_SELECTOR + ', [role="slider"], input[type="range"]')) {
-              braveFoxEnhanceTwoStopControls(node);
             }
 
             // A native Android attachment popup is ChatGPT-owned. Do not touch
@@ -8087,16 +6144,6 @@
               removeForbiddenMemoryDeleteItems(node);
             }
 
-            if (
-              node.matches?.('[role="dialog"], [role="menu"], [role="listbox"], [data-state="open"]') ||
-              node.querySelector?.('[role="dialog"], [role="menu"], [role="listbox"], [data-state="open"]')
-            ) {
-              // Legacy Android's text-only reasoning control gets the same two
-              // visible stops; no unfiltered Instant/Pro stop is exposed.
-              braveFoxEnhanceLegacyVisualTwoStop(node);
-              window.setTimeout(() => enforceThinkingEffortVisualPopup(node, false), 0);
-            }
-
             const relevantDeleteAccountUi = mayContainDeleteAccountSettingsUi(node);
             if (relevantDeleteAccountUi) hideDeleteAccountSettingsUi(node);
 
@@ -8164,7 +6211,7 @@
         subtree: true,
         characterData: true,
         attributes: true,
-        attributeFilter: ['aria-expanded', 'aria-pressed', 'aria-checked', 'disabled']
+        attributeFilter: ['aria-expanded', 'aria-pressed', 'aria-checked', 'disabled', 'role', 'aria-label', 'data-testid', 'aria-haspopup']
       });
     };
 
@@ -18866,20 +16913,7 @@
     renameSpacePageHeading(scope);
     maintainSidebarStageReveal(scope);
     removePluginFeaturedPromo(scope);
-    braveFoxEnhanceTwoStopControls(scope);
-    // A fully mounted legacy mobile menu may predate the observer's startup.
-    // Scope to small popups only; never scan unrelated chat-message sliders.
-    const legacyEffortPopups = [];
-    if (scope instanceof Element && scope.matches?.('[role="menu"], [role="dialog"], [role="listbox"]')) {
-      legacyEffortPopups.push(scope);
-    }
-    if (typeof scope?.querySelectorAll === 'function') {
-      legacyEffortPopups.push(...scope.querySelectorAll('[role="menu"], [role="dialog"], [role="listbox"]'));
-    }
-    for (const popup of legacyEffortPopups) braveFoxEnhanceLegacyVisualTwoStop(popup);
     braveFoxHideWorkBranchItems(scope);
-    enforceAllExactReasoningControls(scope);
-    enforceThinkingEffortEdges(scope);
     forEachMatch(scope, 'div[role="menuitem"]', item => {
       const firstLine = normalizeText(String(item.textContent || '').split('\n')[0]);
       if (MODELS_TO_REMOVE.has(firstLine)) item.remove();
