@@ -442,7 +442,6 @@
     'gpt-5.6-terra', 'gpt-6-luna', 'gpt-6-sol', 'gpt-6.1-sol', 'gpt-6-astra'
   ]);
 
-  const quickModels = ['GPT-6', 'GPT-6 Sol', 'GPT-5.6'];
   const quickRows = new WeakMap();
   const modelPopup = '[role="menu"], [role="listbox"], [role="dialog"]';
   let pendingQuickModel = null;
@@ -477,7 +476,7 @@
         const rows = Array.from(popup.querySelectorAll(MODEL_CHOICE_SELECTOR)).filter(row =>
           !row.hasAttribute('data-bf-quick-model') && row.closest(modelPopup) === popup);
         const titles = rows.map(modelRowTitle);
-        if (!linked && !titles.some(title => quickModels.some(model => normalizeText(model) === title))) continue;
+        if (!linked && !titles.includes(normalizeText(name))) continue;
         openedPopup = popup;
         popup.setAttribute('data-bf-legacy-popup', '');
         const choice = rows[titles.indexOf(normalizeText(name))];
@@ -496,8 +495,8 @@
         openedPopup.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
       }
       if (button.isConnected) {
-        button.textContent = name + ' — ' + (document.documentElement.lang.startsWith('fi') ? 'Ei saatavilla' : 'Unavailable');
-        setTimeout(() => { button.textContent = name; }, 1800);
+        button.setAttribute('data-bf-model-unavailable', '');
+        setTimeout(() => button.removeAttribute('data-bf-model-unavailable'), 1800);
       }
     }, 1400);
     const cancel = () => { if (pendingQuickModel === finish) finish(); };
@@ -517,36 +516,42 @@
 
   function updateQuickModels(row) {
     const existing = quickRows.get(row);
-    const older = /^(?:vanhemmat mallit|older models|legacy models)$/.test(normalizeText(row.textContent)) ||
-      /^(?:vanhemmat mallit|older models|legacy models)$/.test(normalizeText(row.getAttribute('aria-label')));
-    if (!older || !row.parentElement) {
+    const olderLabel = /^(?:vanhemmat mallit|older models|legacy models)$/;
+    const older = olderLabel.test(normalizeText(row.textContent)) ||
+      olderLabel.test(normalizeText(row.getAttribute('aria-label')));
+    if (!older || !row.isConnected || !row.parentElement ||
+        row.parentElement.closest('[role="menuitem"], [role="menuitemradio"], [role="option"]')) {
       if (existing) {
-        existing.forEach(button => button.remove());
+        existing.remove();
         quickRows.delete(row);
         row.removeAttribute('data-bf-older-models');
       }
       return;
     }
-    if (row.parentElement.closest('[role="menuitem"], [role="menuitemradio"], [role="option"]')) return;
-    row.setAttribute('data-bf-older-models', '');
-    if (existing && existing.every(button => button.parentElement === row.parentElement)) return;
-    existing?.forEach(button => button.remove());
-    const buttons = quickModels.map(name => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = row.className;
-      button.setAttribute('role', 'menuitem');
-      button.setAttribute('data-bf-quick-model', name);
-      button.textContent = name;
-      button.addEventListener('click', event => {
-        event.preventDefault();
-        event.stopPropagation();
-        selectQuickModel(row, name, button);
-      });
-      row.before(button);
-      return button;
+    if (existing?.nextSibling === row) return;
+    existing?.remove();
+
+    // Keep the native trigger out of the pointer path, including delegated hover handlers.
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = row.className;
+    button.setAttribute('role', 'menuitem');
+    button.setAttribute('data-bf-quick-model', 'GPT-5.6');
+    button.textContent = 'GPT-5.6';
+    button.addEventListener('click', event => {
+      event.preventDefault();
+      event.stopPropagation();
+      selectQuickModel(row, 'GPT-5.6', button);
     });
-    quickRows.set(row, buttons);
+    button.addEventListener('keydown', event => {
+      if (!['Enter', ' ', 'ArrowRight'].includes(event.key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) button.click();
+    });
+    quickRows.set(row, button);
+    row.setAttribute('data-bf-older-models', '');
+    row.before(button);
   }
 
   const MODEL_CHOICE_SELECTOR = '[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [role="radio"], [role="menu"] button, [role="listbox"] button, [data-testid^="model-switcher-gpt-"]';
@@ -2633,26 +2638,16 @@
         pointer-events: none !important;
       }
 
-      [data-bf-older-models], [data-bf-legacy-popup], [${HIDDEN_MODEL_ATTR}] { display: none !important; }
-
-      button[data-bf-quick-model] {
-        display: flex !important;
-        flex-direction: row !important;
-        justify-content: flex-start !important;
-        align-items: center !important;
-        box-sizing: border-box;
-        width: 100%;
-        min-height: 36px;
-        padding-inline: 8px !important;
-        font-size: 14px;
-        font-weight: 500;
-        color: inherit;
-        text-align: start !important;
-        cursor: pointer;
+      html body [role][data-bf-hidden-effort] {
+        display: none !important;
+        transition: none !important;
+        animation: none !important;
       }
-      button[data-bf-quick-model]:is(:hover, :focus-visible) {
-        background-color: rgba(128,128,128,.22) !important;
-      }
+      [data-bf-legacy-popup], [${HIDDEN_MODEL_ATTR}] { display: none !important; }
+      [data-bf-older-models] { display: none !important; }
+      button[data-bf-quick-model] { width: 100%; text-align: start; justify-content: flex-start; cursor: pointer; }
+      button[data-bf-quick-model]:is(:hover, :focus-visible) { background-color: var(--sidebar-surface-secondary, rgba(128,128,128,.22)) !important; }
+      [data-bf-quick-model][data-bf-model-unavailable] { opacity: .5 !important; }
       [${BRAVEFOX_WORK_BRANCH_HIDDEN_ATTR}="true"] {
         display: none !important;
         visibility: hidden !important;
@@ -5578,10 +5573,66 @@
     return hidden;
   }
 
+  // Radix portals can open over the chat without changing the address. Match
+  // the available-levels multi-select before paint, including staged mounts.
+  function filterGeneralEffortMenu(item) {
+    const rowSelector = '[role="menuitemcheckbox"], [role="menuitem"]';
+    const hidden = 'data-bf-hidden-effort';
+    if (!item.matches(rowSelector)) {
+      if (item.hasAttribute(hidden)) item.removeAttribute(hidden);
+      return;
+    }
+    const title = row => normalizeText(row.querySelector('[data-menu-row-content] .truncate')?.textContent ||
+      row.textContent || row.getAttribute('aria-label'));
+    const reset = /^(?:käytä oletusta|use default|use defaults)$/;
+    const extra = /^(?:erittäin korkea|very high|extra high|max|ultra)$/;
+    const level = /^(?:kevyt|keskitaso|korkea|light|low|medium|high)$/;
+    const label = title(item);
+    if (!reset.test(label) && !extra.test(label) && !level.test(label)) {
+      if (item.hasAttribute(hidden)) item.removeAttribute(hidden);
+      return;
+    }
+
+    const boundary = '[role="menu"], [role="listbox"]';
+    const menu = item.closest(boundary);
+    const root = menu || item.closest('[data-radix-popper-content-wrapper]') || item.parentElement;
+    if (!root || root === document.body || root === document.documentElement) return;
+    const rows = Array.from(root.querySelectorAll(rowSelector))
+      .filter(row => row.closest(boundary) === menu);
+    const checks = rows.filter(row => row.matches('[role="menuitemcheckbox"]'));
+    const names = checks.map(title);
+    const hasReset = rows.some(row => row.matches('[role="menuitem"]') && reset.test(title(row)));
+    const hasLevels = names.some(name => level.test(name));
+    const hasExtras = names.some(name => extra.test(name));
+    let match = (hasReset && hasLevels && hasExtras) ||
+      (hasLevels && names.includes('max') && names.includes('ultra') &&
+        names.some(name => /^(?:erittäin korkea|very high|extra high)$/.test(name)));
+
+    // If only the reset row has mounted, identify its opener immediately.
+    if (!match && (hasReset || hasExtras)) {
+      const opener = document.getElementById(root.getAttribute('aria-labelledby') || '') ||
+        (root.id && Array.from(document.querySelectorAll('[aria-controls][aria-expanded="true"]'))
+          .find(button => button.getAttribute('aria-controls') === root.id));
+      for (let node = opener, depth = 0; node && depth < 6; node = node.parentElement, depth++) {
+        const context = normalizeText(node.textContent);
+        if (context.length > 420 || node === document.body) break;
+        if (/käytettävissä olevat päättelytasot|available reasoning (?:levels|efforts)/.test(context)) {
+          match = true;
+          break;
+        }
+      }
+    }
+    for (const row of rows) {
+      const hide = match && (row.matches('[role="menuitemcheckbox"]') ? extra : reset).test(title(row));
+      if (hide || row.hasAttribute(hidden)) row.toggleAttribute(hidden, hide);
+    }
+  }
+
   // Check the whole row so a retirement subtitle disappears with its model.
   // Read separate text nodes too, since textContent can join the title and date.
   function filterModelChoice(item) {
     if (!item || item.hasAttribute('data-bf-quick-model')) return;
+    filterGeneralEffortMenu(item);
     if (item.matches(MODEL_CHOICE_SELECTOR)) updateQuickModels(item);
     let hide = false;
     if (item.matches(MODEL_CHOICE_SELECTOR) && !item.matches('[aria-haspopup="menu"], [aria-haspopup="listbox"]')) {
