@@ -451,8 +451,9 @@
       .split(/poistuu käytöstä|retires?\b|retiring\b|deprecated\b|will be retired/)[0].trim();
   }
 
-  function selectQuickModel(trigger, name, button) {
+  function selectQuickModel(trigger, name, button, onMissing) {
     if (pendingQuickModel || !trigger.isConnected) return;
+    const initialUrl = location.href;
     const main = trigger.closest(modelPopup);
     const previous = new Set(document.querySelectorAll(modelPopup));
     const observer = new MutationObserver(findChoice);
@@ -494,6 +495,7 @@
       if (openedPopup?.isConnected) {
         openedPopup.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
       }
+      if (onMissing && location.href === initialUrl) return onMissing();
       if (button.isConnected) {
         button.setAttribute('data-bf-model-unavailable', '');
         setTimeout(() => button.removeAttribute('data-bf-model-unavailable'), 1800);
@@ -2645,6 +2647,8 @@
       }
       [data-bf-legacy-popup], [${HIDDEN_MODEL_ATTR}] { display: none !important; }
       [data-bf-older-models] { display: none !important; }
+      [data-bf-six-hidden] { display: none !important; }
+      button[data-bf-quick-model="GPT-6"] { display: flex !important; align-items: center; text-align: left !important; justify-content: flex-start !important; }
       button[data-bf-quick-model] { width: 100%; text-align: start; justify-content: flex-start; cursor: pointer; }
       button[data-bf-quick-model]:is(:hover, :focus-visible) { background-color: var(--sidebar-surface-secondary, rgba(128,128,128,.22)) !important; }
       [data-bf-quick-model][data-bf-model-unavailable] { opacity: .5 !important; }
@@ -5628,10 +5632,87 @@
     }
   }
 
+  function routeToGptSix() {
+    const url = new URL(location.href);
+    url.searchParams.set('model', 'gpt-6');
+    location.assign(url.href);
+  }
+
+  function syncGptSixMenu(menu) {
+    const rows = Array.from(menu.querySelectorAll(MODEL_CHOICE_SELECTOR)).filter(row =>
+      row.closest(modelPopup) === menu && !row.hasAttribute('data-bf-quick-model') &&
+      !row.parentElement.closest('[role="menuitem"], [role="menuitemradio"], [role="option"]'));
+    const title = row => normalizeText(row.querySelector('[data-menu-row-content] .truncate')?.textContent ||
+      row.textContent || row.getAttribute('aria-label')).replace(/[‑–]/g, '-');
+    const astra = rows.find(row => /^gpt[ -]?6[.-]3\s+astra$/.test(title(row)));
+    const sol = rows.find(row => /^gpt[ -]?6[.-]2\s+sol$/.test(title(row)));
+    const native = rows.find(row => /^gpt[ -]?6$/.test(title(row)));
+    const older = rows.find(row => row.hasAttribute('data-bf-older-models'));
+    const picker = astra || sol || native || /^(?:valitse malli|select (?:a )?model|choose (?:a )?model)/.test(normalizeText(menu.textContent));
+    for (const row of rows) {
+      row.toggleAttribute('data-bf-six-hidden', !!picker && (row === astra || (astra && row === native) || /^(?:default|oletus)$/.test(title(row))));
+    }
+    let button = Array.from(menu.querySelectorAll('[data-bf-quick-model="GPT-6"]')).find(el => el.closest(modelPopup) === menu);
+    if (!picker || (!astra && (native || !older))) {
+      button?.remove();
+      return;
+    }
+    if (!button) {
+      button = document.createElement('button');
+      button.type = 'button';
+      button.className = (astra || older).className;
+      button.setAttribute('role', 'menuitem');
+      button.setAttribute('data-bf-quick-model', 'GPT-6');
+      // Retain the native title layout without copying Astra's action or selection state.
+      const content = astra?.querySelector('[data-menu-row-content]')?.cloneNode(true);
+      const label = content?.querySelector('.truncate');
+      if (label) {
+        label.textContent = 'GPT-6';
+        for (const el of [content, ...content.querySelectorAll('*')]) {
+          for (const attr of Array.from(el.attributes)) {
+            if (attr.name !== 'class' && attr.name !== 'data-menu-row-content') el.removeAttribute(attr.name);
+          }
+        }
+        button.append(content);
+      } else {
+        button.textContent = 'GPT-6';
+      }
+      button.addEventListener('click', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        const direct = Array.from(menu.querySelectorAll(MODEL_CHOICE_SELECTOR)).find(row =>
+          row.closest(modelPopup) === menu && !row.closest('[data-bf-quick-model]') && /^gpt[ -]?6$/.test(title(row)));
+        if (direct) return direct.click();
+        const trigger = menu.querySelector('[data-bf-older-models]');
+        if (trigger) selectQuickModel(trigger, 'GPT-6', button, routeToGptSix);
+        else routeToGptSix();
+      });
+    }
+    if (sol) {
+      if (sol.nextSibling !== button) sol.after(button);
+    } else {
+      const anchor = astra || quickRows.get(older) || older;
+      if (button.nextSibling !== anchor) anchor.before(button);
+    }
+  }
+
+  const sixMenus = new WeakSet();
+  function watchGptSixMenu(item) {
+    const menu = item.closest(modelPopup);
+    if (!menu || sixMenus.has(menu) || !/^(?:gpt|default|oletus|older models|legacy models|vanhemmat mallit)/.test(normalizeText(item.textContent))) return;
+    sixMenus.add(menu);
+    new MutationObserver(() => syncGptSixMenu(menu)).observe(menu, {
+      childList: true, subtree: true, characterData: true, attributes: true,
+      attributeFilter: ['data-bf-older-models', 'aria-label']
+    });
+    syncGptSixMenu(menu);
+  }
+
   // Check the whole row so a retirement subtitle disappears with its model.
   // Read separate text nodes too, since textContent can join the title and date.
   function filterModelChoice(item) {
     if (!item || item.hasAttribute('data-bf-quick-model')) return;
+    watchGptSixMenu(item);
     filterGeneralEffortMenu(item);
     if (item.matches(MODEL_CHOICE_SELECTOR)) updateQuickModels(item);
     let hide = false;
