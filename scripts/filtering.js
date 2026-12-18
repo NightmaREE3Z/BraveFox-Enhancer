@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BraveFox WebFilter Script
-// @version	 30.0.8
-// @date	 2026-11-25
+// @version	 30.3.8
+// @date	 2026-12-18
 // @description  Filter out stuff on the internet (Targeted Enforcer)
 // @match        *://xvideos.com/*
 // @match        *://*.xvideos.com/*
@@ -25,6 +25,10 @@
 // @match        *://*.balbums.st/*
 // @match        *://balbums.at/*
 // @match        *://*.balbums.at/*
+// @match        *://turbo.cr/*
+// @match        *://*.turbo.cr/*
+// @match        *://playvids.com/*
+// @match        *://*.playvids.com/*
 // @include      /^https?:\/\/(?:[a-z0-9-]+\.)*(?:bunkr|balbums)\.[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::[0-9]+)?(?:[/?#]|$)/
 // @match        *://alastonsuomi.com/*
 // @match        *://*.alastonsuomi.com/*
@@ -472,6 +476,10 @@
         BRAVEFOX_FILTERING_HOST.endsWith('.alastonsuomi.com');
     const BRAVEFOX_IS_NUDOGRAPHY = BRAVEFOX_FILTERING_HOST === 'nudography.com' ||
         BRAVEFOX_FILTERING_HOST.endsWith('.nudography.com');
+    const BRAVEFOX_IS_PLAYVIDS = BRAVEFOX_FILTERING_HOST === 'playvids.com' ||
+        BRAVEFOX_FILTERING_HOST.endsWith('.playvids.com');
+    const BRAVEFOX_IS_TURBO = BRAVEFOX_FILTERING_HOST === 'turbo.cr' ||
+        BRAVEFOX_FILTERING_HOST.endsWith('.turbo.cr');
     const BRAVEFOX_IS_TENOR = BRAVEFOX_FILTERING_HOST === 'tenor.com' ||
         BRAVEFOX_FILTERING_HOST.endsWith('.tenor.com');
     const BRAVEFOX_IS_REDGIFS = BRAVEFOX_FILTERING_HOST === 'redgifs.com' ||
@@ -497,7 +505,7 @@
     if (!BRAVEFOX_IS_XVIDEOS && !BRAVEFOX_IS_TENOR && !BRAVEFOX_IS_REDTUBE &&
         !BRAVEFOX_IS_NUDOGRAPHY && !BRAVEFOX_IS_ALASTONSUOMI &&
         !BRAVEFOX_IS_REDGIFS && !BRAVEFOX_IS_PORNHUB && !BRAVEFOX_IS_YOUPORN &&
-        !BRAVEFOX_IS_THUMBZILLA && !BRAVEFOX_IS_BUNKR && !BRAVEFOX_IS_BALBUMS && !BRAVEFOX_IS_NAMETHATPORN) return;
+        !BRAVEFOX_IS_THUMBZILLA && !BRAVEFOX_IS_BUNKR && !BRAVEFOX_IS_BALBUMS && !BRAVEFOX_IS_NAMETHATPORN && !BRAVEFOX_IS_TURBO && !BRAVEFOX_IS_PLAYVIDS) return;
 
     // Only bunkr.cr's actual homepage redirects to Balbums. /a/, /f/, /v/ and
     // every other Bunkr path continue to load normally for their hosted content.
@@ -3907,6 +3915,637 @@
             }
         }, true);
         console.log(`BraveFox ${site} filtering enabled.`);
+    }
+
+    // === TURBO.CR FILTERING ===
+    function installBraveFoxTurboFilter() {
+        if (window.__braveFoxTurboFilterInstalled) return;
+        window.__braveFoxTurboFilterInstalled = true;
+
+        const LIBRARY_URL = 'https://turbo.cr/library';
+        const ROOT_CLASS = 'bravefox-turbo-active';
+        const ROUTE_PENDING_CLASS = 'bravefox-turbo-route-pending';
+        const STATE_ATTR = 'data-bravefox-turbo-state';
+        const CARD_SELECTOR = 'a.alb[href^="/a/"], div.tile[data-id]';
+        const TITLE_SELECTOR = 'div[class~="text-[13px]"].truncate';
+        const ALBUM_TITLE_SELECTOR = 'h1.text-2xl.font-semibold.truncate';
+        const ALBUM_BREADCRUMB_SELECTOR = 'span > a[href^="/a/"].text-ink[class~="hover:underline"].underline-offset-2';
+        const DETAIL_NAME_SELECTOR = 'div.font-medium.text-sm.truncate';
+        const VIDEO_TITLE_SELECTOR = 'h1#videoTitle';
+        const SEARCH_SELECTOR = 'input#q[name="q"]';
+        const regexes = createStaticBlockedRegexWords();
+        const exclusions = new Set([
+            'melina', 'melina-perez', 'aj-lee', 'aj', 'becky-lynch', 'becky', 'katarina', 'jojo'
+        ]);
+        let wrestlerRegexes = [];
+        let wrestlerReady = false;
+        let remoteReady = false;
+        let redirecting = false;
+        let lastUrl = window.location.href;
+        let removeStorageListener = null;
+
+        function containsBlocked(value) {
+            const raw = String(value || '').trim();
+            if (!raw) return false;
+            const clean = focusMasterSafeDecode(raw).normalize('NFKC')
+                .replace(/[\u00ad\u200b-\u200f\u2060\ufeff]/gi, '');
+            const comparable = [raw, clean, clean.replace(/[-_+]+/g, ' ')];
+            return comparable.some(text =>
+                regexes.some(regex => regexMatches(regex, text)) ||
+                wrestlerRegexes.some(regex => regexMatches(regex, text))
+            );
+        }
+
+        function installNoGlimpseCSS() {
+            const root = document.documentElement;
+            if (!root) return false;
+            if (!root.classList.contains(ROOT_CLASS)) root.classList.add(ROOT_CLASS);
+            if (document.getElementById('bravefox-turbo-no-glimpse')) return true;
+            const style = document.createElement('style');
+            style.id = 'bravefox-turbo-no-glimpse';
+            style.textContent = `
+                html.${ROOT_CLASS}.${ROUTE_PENDING_CLASS} body {
+                    visibility: hidden !important;
+                    opacity: 0 !important;
+                    pointer-events: none !important;
+                }
+                html.${ROOT_CLASS} :is(${CARD_SELECTOR}):not([${STATE_ATTR}="clean"]) {
+                    visibility: hidden !important;
+                    opacity: 0 !important;
+                    pointer-events: none !important;
+                    animation: none !important;
+                    transition: none !important;
+                }
+                html.${ROOT_CLASS} :is(${CARD_SELECTOR})[${STATE_ATTR}="blocked"],
+                html.${ROOT_CLASS} a[href="/"] {
+                    display: none !important;
+                    visibility: hidden !important;
+                    opacity: 0 !important;
+                    pointer-events: none !important;
+                }
+            `;
+            (document.head || root).appendChild(style);
+            return true;
+        }
+
+        function redirectLibrary(event) {
+            if (event) {
+                if (event.cancelable) event.preventDefault();
+                event.stopImmediatePropagation();
+                event.stopPropagation();
+            }
+            if (redirecting) return;
+            redirecting = true;
+            document.documentElement?.classList.add(ROUTE_PENDING_CLASS);
+            if (window.location.href === LIBRARY_URL) {
+                // Already on the destination: clear the attempted search without a reload.
+                document.querySelectorAll(SEARCH_SELECTOR).forEach(input => { input.value = ''; });
+                redirecting = false;
+                document.documentElement?.classList.remove(ROUTE_PENDING_CLASS);
+                return;
+            }
+            try { window.location.replace(LIBRARY_URL); }
+            catch (e) { window.location.href = LIBRARY_URL; }
+        }
+
+        function checkRoute() {
+            if (redirecting) return true;
+            const url = new URL(window.location.href);
+            if (url.pathname === '/') {
+                redirectLibrary();
+                return true;
+            }
+            const libraryPage = /^\/library\/?$/i.test(url.pathname);
+            const queries = libraryPage
+                ? url.searchParams.getAll('q').filter(value => value.trim()) : [];
+            const albumPage = /^\/a\/[^/]+\/?$/i.test(url.pathname);
+            const titles = albumPage ? [...document.querySelectorAll(ALBUM_TITLE_SELECTOR)] : [];
+            // Video/detail pages can identify the content through any of these three labels.
+            const breadcrumbs = libraryPage ? [] : [...document.querySelectorAll(ALBUM_BREADCRUMB_SELECTOR)];
+            const detailNames = libraryPage ? [] : [...document.querySelectorAll(DETAIL_NAME_SELECTOR)];
+            const videoTitles = libraryPage ? [] : [...document.querySelectorAll(VIDEO_TITLE_SELECTOR)];
+            const ready = remoteReady && wrestlerReady;
+            const titleReady = titles.some(node => node.textContent.trim());
+            const pending = ((queries.length > 0 || !libraryPage) && !ready) ||
+                (albumPage && !titleReady) ||
+                [...breadcrumbs, ...videoTitles].some(node => !node.textContent.trim());
+            const root = document.documentElement;
+            if (root && root.classList.contains(ROUTE_PENDING_CLASS) !== pending)
+                root.classList.toggle(ROUTE_PENDING_CLASS, pending);
+            if (queries.some(containsBlocked) || [...titles, ...breadcrumbs, ...detailNames, ...videoTitles].some(node =>
+                containsBlocked(node.textContent) || containsBlocked(node.getAttribute('title')))) {
+                redirectLibrary();
+                return true;
+            }
+            return false;
+        }
+
+        function classify(card) {
+            if (!card?.isConnected || !card.matches(CARD_SELECTOR)) return;
+            const title = card.querySelector(TITLE_SELECTOR);
+            const visible = String(title?.textContent || '').trim();
+            const fullTitle = String(title?.getAttribute('title') || '').trim();
+            const blocked = containsBlocked(visible) || containsBlocked(fullTitle);
+            const state = blocked ? 'blocked' : remoteReady && wrestlerReady && visible ? 'clean' : 'pending';
+            if (card.getAttribute(STATE_ATTR) !== state) card.setAttribute(STATE_ATTR, state);
+            if (state === 'blocked') card.setAttribute('aria-hidden', 'true');
+            else card.removeAttribute('aria-hidden');
+        }
+
+        function scan(node) {
+            const element = node?.nodeType === 1 ? node : node?.parentElement;
+            if (!element) return;
+            const parent = element.closest(CARD_SELECTOR);
+            if (parent) classify(parent);
+            element.querySelectorAll(CARD_SELECTOR).forEach(classify);
+        }
+
+        function runPass() {
+            installNoGlimpseCSS();
+            if (!checkRoute()) scan(document.documentElement);
+        }
+
+        function blockSearch(event, input) {
+            if (input?.matches?.(SEARCH_SELECTOR) && containsBlocked(input.value)) redirectLibrary(event);
+        }
+
+        document.addEventListener('submit', event => {
+            blockSearch(event, event.target?.querySelector?.(SEARCH_SELECTOR));
+        }, true);
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Enter' && !event.isComposing) blockSearch(event, event.target);
+        }, true);
+        document.addEventListener('click', event => {
+            const button = event.target?.closest?.('button, input[type="submit"], input[type="image"]');
+            if (button && /^(submit|image)$/i.test(button.type))
+                blockSearch(event, button.form?.querySelector(SEARCH_SELECTOR));
+        }, true);
+
+        function buildWrestlerRegexes(urls) {
+            const seen = new Set();
+            const output = [];
+            for (const url of Array.isArray(urls) ? urls : []) {
+                try {
+                    const slug = decodeURIComponent(String(url).split('/').filter(Boolean).pop() || '')
+                        .toLowerCase().trim();
+                    if (!slug || exclusions.has(slug)) continue;
+                    const parts = slug.split(/[-_\s]+/).filter(Boolean);
+                    const name = parts.join(' ');
+                    if (!name || seen.has(name)) continue;
+                    seen.add(name);
+                    const escaped = parts.map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+                    output.push(new RegExp('\\b' + escaped.join('[\\s_-]+') + '\\b', 'i'));
+                } catch (e) {}
+            }
+            return output;
+        }
+
+        function useWrestlerUrls(urls) {
+            wrestlerRegexes = buildWrestlerRegexes(urls);
+            wrestlerReady = true;
+            runPass();
+        }
+
+        function loadWrestlers() {
+            const done = result => useWrestlerUrls(
+                Array.isArray(result?.wrestling_women_urls) ? result.wrestling_women_urls : []
+            );
+            try {
+                if (typeof browser !== 'undefined' && browser.storage?.local) {
+                    Promise.resolve(browser.storage.local.get(['wrestling_women_urls']))
+                        .then(done, () => done({}));
+                    return;
+                }
+                if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+                    chrome.storage.local.get(['wrestling_women_urls'], result => {
+                        try { if (chrome.runtime?.lastError) return done({}); } catch (e) {}
+                        done(result || {});
+                    });
+                    return;
+                }
+            } catch (e) {}
+            done({});
+        }
+
+        function watchWrestlerChanges() {
+            const onChange = (changes, area) => {
+                if (area && area !== 'local') return;
+                if (!Object.prototype.hasOwnProperty.call(changes || {}, 'wrestling_women_urls')) return;
+                useWrestlerUrls(changes.wrestling_women_urls?.newValue || []);
+            };
+            try {
+                const storage = typeof browser !== 'undefined' && browser.storage?.onChanged
+                    ? browser.storage : typeof chrome !== 'undefined' && chrome.storage?.onChanged
+                        ? chrome.storage : null;
+                if (storage) {
+                    storage.onChanged.addListener(onChange);
+                    removeStorageListener = () => storage.onChanged.removeListener(onChange);
+                }
+            } catch (e) {}
+        }
+
+        // Reclassify inserted or changed cards before the next browser paint.
+        const observer = new MutationObserver(records => {
+            installNoGlimpseCSS();
+            if (checkRoute()) return;
+            for (const record of records) {
+                scan(record.target);
+                if (record.type === 'childList') record.addedNodes.forEach(scan);
+            }
+        });
+        observer.observe(document, {
+            childList: true, subtree: true, characterData: true, attributes: true,
+            attributeFilter: ['title', 'class', 'href', 'id', 'data-id']
+        });
+
+        function onRouteChange() {
+            if (lastUrl !== window.location.href) {
+                lastUrl = window.location.href;
+                redirecting = false;
+            }
+            runPass();
+        }
+        ['pushState', 'replaceState'].forEach(method => {
+            try {
+                const original = history[method];
+                history[method] = function () {
+                    const result = original.apply(this, arguments);
+                    onRouteChange();
+                    return result;
+                };
+            } catch (e) {}
+        });
+        window.addEventListener('popstate', onRouteChange, true);
+        window.addEventListener('pageshow', onRouteChange, true);
+        window.addEventListener(FOCUS_MASTER_BLOCKED_TERMS_UPDATED_EVENT, runPass, true);
+        document.addEventListener('DOMContentLoaded', runPass, { once: true });
+
+        // Mirror the existing Bunkr/Balbums readiness timeout and live-list behavior.
+        Promise.resolve(focusMasterBlockedTermsFetchInFlight).finally(() => {
+            remoteReady = true;
+            runPass();
+        });
+        setTimeout(() => {
+            if (!remoteReady) { remoteReady = true; runPass(); }
+            if (!wrestlerReady) useWrestlerUrls([]);
+        }, 5500);
+        loadWrestlers();
+        watchWrestlerChanges();
+        window.addEventListener('pagehide', event => {
+            if (event.persisted) return;
+            observer.disconnect();
+            if (removeStorageListener) {
+                try { removeStorageListener(); } catch (e) {}
+                removeStorageListener = null;
+            }
+        }, true);
+        runPass();
+        console.log('BraveFox Turbo.cr no-glimpse filtering enabled.');
+    }
+
+    if (BRAVEFOX_IS_TURBO) {
+        installBraveFoxTurboFilter();
+        return;
+    }
+
+    // === PLAYVIDS FILTERING ===
+    function installBraveFoxPlayVidsFilter() {
+        if (window.__braveFoxPlayVidsFilterInstalled) return;
+        window.__braveFoxPlayVidsFilterInstalled = true;
+
+        const HOME_URL = 'https://www.playvids.com/';
+        const ROOT_CLASS = 'bravefox-playvids-active';
+        const ROUTE_PENDING_CLASS = 'bravefox-playvids-route-pending';
+        const STATE_ATTR = 'data-bravefox-playvids-state';
+        const CARD_SELECTOR = 'div.card:has(> .card-img, > .card-body)';
+        const CATEGORY_SELECTOR = 'li:has(> a[href^="/tgs/"], > a[href^="/category/"], > a[href^="/categories/"], > a[href^="/tags/"], > a[href^="/tag/"])';
+        const SUGGESTION_BOX_SELECTOR = 'div.ac_results_custom';
+        const ITEM_SELECTOR = `:is(${CARD_SELECTOR}, ${CATEGORY_SELECTOR})`;
+        const GAY_NAV_SELECTOR = 'li.nav-item-5:has(> a[href="/gayporn"]), li:has(> a[href="/gayporn"], > a[href="/gayporn/"])';
+        const regexes = createStaticBlockedRegexWords();
+        const exclusions = new Set([
+            'melina', 'melina-perez', 'aj-lee', 'aj', 'becky-lynch', 'becky', 'katarina', 'jojo'
+        ]);
+        let wrestlerRegexes = [];
+        let wrestlerReady = false;
+        let remoteReady = false;
+        let redirecting = false;
+        let lastUrl = window.location.href;
+        let removeStorageListener = null;
+
+        function containsBlocked(value) {
+            const raw = String(value || '').trim();
+            if (!raw) return false;
+            const clean = focusMasterSafeDecode(raw).normalize('NFKC')
+                .replace(/[\u00ad\u200b-\u200f\u2060\ufeff]/gi, '');
+            return [raw, clean, clean.replace(/[-_+]+/g, ' ')].some(text =>
+                regexes.some(regex => regexMatches(regex, text)) ||
+                wrestlerRegexes.some(regex => regexMatches(regex, text))
+            );
+        }
+
+        function installNoGlimpseCSS() {
+            const root = document.documentElement;
+            if (!root) return false;
+            if (!root.classList.contains(ROOT_CLASS)) root.classList.add(ROOT_CLASS);
+            if (document.getElementById('bravefox-playvids-no-glimpse')) return true;
+            const style = document.createElement('style');
+            style.id = 'bravefox-playvids-no-glimpse';
+            style.textContent = `
+                html.${ROOT_CLASS}.${ROUTE_PENDING_CLASS} body {
+                    visibility: hidden !important;
+                    opacity: 0 !important;
+                    pointer-events: none !important;
+                }
+                html.${ROOT_CLASS} ${ITEM_SELECTOR}:not([${STATE_ATTR}="clean"]) {
+                    visibility: hidden !important;
+                    opacity: 0 !important;
+                    pointer-events: none !important;
+                    animation: none !important;
+                    transition: none !important;
+                }
+                html.${ROOT_CLASS} ${ITEM_SELECTOR}[${STATE_ATTR}="blocked"],
+                html.${ROOT_CLASS} :is(${GAY_NAV_SELECTOR}),
+                html.${ROOT_CLASS} ${SUGGESTION_BOX_SELECTOR} {
+                    display: none !important;
+                    visibility: hidden !important;
+                    opacity: 0 !important;
+                    pointer-events: none !important;
+                }
+            `;
+            (document.head || root).appendChild(style);
+            return true;
+        }
+
+        function isLocalURL(url) {
+            const host = url.hostname.toLowerCase().replace(/\.$/, '');
+            return host === 'playvids.com' || host.endsWith('.playvids.com');
+        }
+
+        function routeInfo(url) {
+            const segments = url.pathname.split('/').filter(Boolean)
+                .map(segment => focusMasterSafeDecode(segment));
+            const section = String(segments[0] || '').toLowerCase();
+            const terms = url.searchParams.getAll('qry').filter(value => value.trim());
+            const forced = section === 'gayporn' ||
+                (/^(?:category|categories|tgs|tag|tags)$/.test(section) &&
+                    String(segments[1] || '').toLowerCase() === 'ai');
+            // These are human-readable names, not opaque video IDs or pagination numbers.
+            if (/^(?:category|categories|tgs|tag|tags|pornstar|pornstars|channel|channels)$/.test(section)) {
+                if (segments[1]) terms.push(segments[1]);
+            } else if (segments.length >= 2 && /^free$/i.test(segments[1])) {
+                terms.push(segments[0]);
+            } else if (segments.length >= 2 && /^[A-Za-z0-9_-]{11}$/.test(segments[0])) {
+                // Watch URLs use /<opaque video ID>/<readable title slug>.
+                // Match only the title, never the ID or later action/pagination segments.
+                terms.push(segments[1]);
+            }
+            return { forced, terms };
+        }
+
+        function blockedURL(url) {
+            if (!isLocalURL(url)) return false;
+            const route = routeInfo(url);
+            return route.forced || route.terms.some(containsBlocked);
+        }
+
+        function redirectHome(event, input) {
+            if (event) {
+                if (event.cancelable) event.preventDefault();
+                event.stopImmediatePropagation();
+                event.stopPropagation();
+            }
+            if (redirecting) return;
+            if (window.location.href === HOME_URL) {
+                // A blocked search/link on the homepage must not reload the same URL.
+                if (input) input.value = '';
+                return;
+            }
+            redirecting = true;
+            document.documentElement?.classList.add(ROUTE_PENDING_CLASS);
+            try { window.location.replace(HOME_URL); }
+            catch (e) { window.location.href = HOME_URL; }
+        }
+
+        function checkRoute() {
+            if (redirecting) return true;
+            const route = routeInfo(new URL(window.location.href));
+            if (route.forced || route.terms.some(containsBlocked)) {
+                redirectHome();
+                return true;
+            }
+            const pending = route.terms.length > 0 && !(remoteReady && wrestlerReady);
+            const root = document.documentElement;
+            if (root && root.classList.contains(ROUTE_PENDING_CLASS) !== pending)
+                root.classList.toggle(ROUTE_PENDING_CLASS, pending);
+            return false;
+        }
+
+        function classify(item) {
+            if (!item?.isConnected || !item.matches(ITEM_SELECTOR)) return;
+            const card = item.matches(CARD_SELECTOR);
+            // The watch page reuses .card but places the actual title in .info-video.
+            // Treat it like any other title-bearing card, rather than leaving the player pending.
+            const title = card
+                ? (item.querySelector(':scope > .info-video > h1') || item.querySelector('.card-title'))
+                : item.querySelector('a');
+            const anchor = card ? title?.querySelector('a') : title;
+            const visible = String(title?.textContent || '').trim();
+            const fullTitle = String(title?.getAttribute('title') || '').trim();
+            const linkTitle = String(anchor?.getAttribute('title') || '').trim();
+            let blocked = [visible, fullTitle, linkTitle].some(containsBlocked);
+            // Category destinations may encode a name not shown in full.
+            if (!blocked && !card && anchor?.getAttribute('href')) {
+                try { blocked = blockedURL(new URL(anchor.getAttribute('href'), window.location.href)); }
+                catch (e) {}
+            }
+            const state = blocked ? 'blocked' : remoteReady && wrestlerReady && visible ? 'clean' : 'pending';
+            if (item.getAttribute(STATE_ATTR) !== state) item.setAttribute(STATE_ATTR, state);
+            if (state === 'blocked') item.setAttribute('aria-hidden', 'true');
+            else item.removeAttribute('aria-hidden');
+        }
+
+        function scan(node) {
+            const element = node?.nodeType === 1 ? node : node?.parentElement;
+            if (!element) return;
+            const parent = element.closest(ITEM_SELECTOR);
+            if (parent) classify(parent);
+            element.querySelectorAll(ITEM_SELECTOR).forEach(classify);
+        }
+
+        function runPass() {
+            installNoGlimpseCSS();
+            if (!checkRoute()) scan(document.documentElement);
+        }
+
+        function getSearchInput(form) {
+            if (!form?.querySelector) return null;
+            const named = form.querySelector('input[name="qry"]');
+            if (named) return named;
+            // The supplied search markup is the suggestion box, not the actual input.
+            // Fall back to an identifiable search control only in a local /videos form.
+            try {
+                const action = new URL(form.getAttribute('action') || window.location.href, window.location.href);
+                if (isLocalURL(action) && /^\/videos\/?$/i.test(action.pathname))
+                    return form.querySelector('input[type="search"], input[name="q"], input[name="search"]');
+            } catch (e) {}
+            return null;
+        }
+
+        function blockSearch(event, input) {
+            if (input && containsBlocked(input.value)) redirectHome(event, input);
+        }
+
+        document.addEventListener('submit', event => {
+            blockSearch(event, getSearchInput(event.target));
+        }, true);
+        document.addEventListener('keydown', event => {
+            if (event.key !== 'Enter' || event.isComposing) return;
+            const input = event.target;
+            if (input?.matches?.('input[name="qry"]') || input === getSearchInput(input?.form))
+                blockSearch(event, input);
+        }, true);
+        document.addEventListener('click', event => {
+            const anchor = event.target?.closest?.('a[href]');
+            if (anchor) {
+                try {
+                    const url = new URL(anchor.getAttribute('href'), window.location.href);
+                    if (blockedURL(url) || (isLocalURL(url) && anchor.matches('a.search_query') &&
+                        containsBlocked(anchor.getAttribute('data-query')))) {
+                        redirectHome(event);
+                        return;
+                    }
+                } catch (e) {}
+            }
+            const button = event.target?.closest?.('button, input[type="submit"], input[type="image"]');
+            if (button && /^(submit|image)$/i.test(button.type)) blockSearch(event, getSearchInput(button.form));
+        }, true);
+
+        function buildWrestlerRegexes(urls) {
+            const seen = new Set();
+            const output = [];
+            for (const url of Array.isArray(urls) ? urls : []) {
+                try {
+                    const slug = decodeURIComponent(String(url).split('/').filter(Boolean).pop() || '')
+                        .toLowerCase().trim();
+                    if (!slug || exclusions.has(slug)) continue;
+                    const parts = slug.split(/[-_\s]+/).filter(Boolean);
+                    const name = parts.join(' ');
+                    if (!name || seen.has(name)) continue;
+                    seen.add(name);
+                    const escaped = parts.map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+                    output.push(new RegExp('\\b' + escaped.join('[\\s_-]+') + '\\b', 'i'));
+                } catch (e) {}
+            }
+            return output;
+        }
+
+        function useWrestlerUrls(urls) {
+            wrestlerRegexes = buildWrestlerRegexes(urls);
+            wrestlerReady = true;
+            runPass();
+        }
+
+        function loadWrestlers() {
+            const done = result => useWrestlerUrls(
+                Array.isArray(result?.wrestling_women_urls) ? result.wrestling_women_urls : []
+            );
+            try {
+                if (typeof browser !== 'undefined' && browser.storage?.local) {
+                    Promise.resolve(browser.storage.local.get(['wrestling_women_urls']))
+                        .then(done, () => done({}));
+                    return;
+                }
+                if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+                    chrome.storage.local.get(['wrestling_women_urls'], result => {
+                        try { if (chrome.runtime?.lastError) return done({}); } catch (e) {}
+                        done(result || {});
+                    });
+                    return;
+                }
+            } catch (e) {}
+            done({});
+        }
+
+        function watchWrestlerChanges() {
+            const onChange = (changes, area) => {
+                if (area && area !== 'local') return;
+                if (!Object.prototype.hasOwnProperty.call(changes || {}, 'wrestling_women_urls')) return;
+                useWrestlerUrls(changes.wrestling_women_urls?.newValue || []);
+            };
+            try {
+                const storage = typeof browser !== 'undefined' && browser.storage?.onChanged
+                    ? browser.storage : typeof chrome !== 'undefined' && chrome.storage?.onChanged
+                        ? chrome.storage : null;
+                if (storage) {
+                    storage.onChanged.addListener(onChange);
+                    removeStorageListener = () => storage.onChanged.removeListener(onChange);
+                }
+            } catch (e) {}
+        }
+
+        // Reclassify inserted or changed cards before the next browser paint.
+        const observer = new MutationObserver(records => {
+            installNoGlimpseCSS();
+            if (checkRoute()) return;
+            for (const record of records) {
+                scan(record.target);
+                if (record.type === 'childList') record.addedNodes.forEach(scan);
+            }
+        });
+        observer.observe(document, {
+            childList: true, subtree: true, characterData: true, attributes: true,
+            attributeFilter: ['title', 'class', 'href', 'data-query']
+        });
+
+        function onRouteChange() {
+            if (lastUrl !== window.location.href) {
+                lastUrl = window.location.href;
+                redirecting = false;
+            }
+            runPass();
+        }
+        ['pushState', 'replaceState'].forEach(method => {
+            try {
+                const original = history[method];
+                history[method] = function () {
+                    const result = original.apply(this, arguments);
+                    onRouteChange();
+                    return result;
+                };
+            } catch (e) {}
+        });
+        window.addEventListener('popstate', onRouteChange, true);
+        window.addEventListener('pageshow', onRouteChange, true);
+        window.addEventListener(FOCUS_MASTER_BLOCKED_TERMS_UPDATED_EVENT, runPass, true);
+        document.addEventListener('DOMContentLoaded', runPass, { once: true });
+
+        // Mirror the existing Bunkr/Balbums readiness timeout and live-list behavior.
+        Promise.resolve(focusMasterBlockedTermsFetchInFlight).finally(() => {
+            remoteReady = true;
+            runPass();
+        });
+        setTimeout(() => {
+            if (!remoteReady) { remoteReady = true; runPass(); }
+            if (!wrestlerReady) useWrestlerUrls([]);
+        }, 5500);
+        loadWrestlers();
+        watchWrestlerChanges();
+        window.addEventListener('pagehide', event => {
+            if (event.persisted) return;
+            observer.disconnect();
+            if (removeStorageListener) {
+                try { removeStorageListener(); } catch (e) {}
+                removeStorageListener = null;
+            }
+        }, true);
+        runPass();
+        console.log('BraveFox PlayVids no-glimpse filtering enabled.');
+    }
+
+    if (BRAVEFOX_IS_PLAYVIDS) {
+        installBraveFoxPlayVidsFilter();
+        return;
     }
 
     // === NUDOGRAPHY FILTERING ===

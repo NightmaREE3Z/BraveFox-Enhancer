@@ -446,6 +446,107 @@
   const modelPopup = '[role="menu"], [role="listbox"], [role="dialog"]';
   let pendingQuickModel = null;
 
+
+  // === GPT-5.6 native selection preservation ==================================
+  // While ChatGPT still exposes GPT-5.6, retain its genuine React onSelect closure.
+  // The closure keeps ChatGPT's own version descriptor and native selection pipeline
+  // alive after the Older Models submenu unmounts. BraveFox does not rewrite outgoing
+  // conversation requests or bypass ChatGPT's native model-availability checks.
+  let gpt56NativeSelect = null;
+  let gpt56NativeSelectSource = '';
+
+  function findReactModelSelect(row) {
+    if (!(row instanceof Element)) return null;
+    const fiberKey = Object.keys(row).find(key => key.startsWith('__reactFiber$'));
+    let fiber = fiberKey ? row[fiberKey] : null;
+    for (let depth = 0; fiber && depth < 25; depth++, fiber = fiber.return) {
+      const props = fiber.memoizedProps;
+      if (!props || typeof props !== 'object' || typeof props.onSelect !== 'function') continue;
+      if (!Object.prototype.hasOwnProperty.call(props, 'aria-checked')) continue;
+      if (!Object.prototype.hasOwnProperty.call(props, 'tooltipVariant')) continue;
+      return props.onSelect;
+    }
+    return null;
+  }
+
+  function log56Route(payload, conversationId) {
+    try {
+      if (!location.pathname.endsWith('/c/' + conversationId)) return;
+      const message = payload?.mapping?.[payload.current_node]?.message;
+      if (message?.author?.role !== 'assistant') return;
+      const m = message.metadata || {};
+      const slug = value => typeof value === 'string' && /^gpt-[a-z0-9._-]{1,60}$/i.test(value) ? value : '';
+      const requested = slug(m.requested_model_slug) || slug(m.requested_model);
+      const baseline = requested || slug(m.default_model_slug);
+      const resolved = slug(m.resolved_model_slug);
+      const is56 = value => /^gpt-5[.-]6(?:-|$)/i.test(value);
+      if (!is56(baseline) && !is56(resolved)) return;
+      const status = !baseline || !resolved ? 'inconclusive' :
+        baseline === resolved ? 'match' : is56(baseline) && !is56(resolved) ? 'possible fallback' : 'different slugs';
+      console.info('[BFE 5.6] latest stored reply', { status, source: requested ? 'requested' : baseline ? 'default' : 'unknown',
+        baseline: baseline || 'unknown', resolved: resolved || 'unknown' });
+    } catch {}
+  }
+
+  function captureGpt56NativeSelect(row) {
+    if (!(row instanceof Element) || row.hasAttribute('data-bf-quick-model')) return false;
+    if (modelRowTitle(row) !== 'gpt-5.6') return false;
+    if (row.matches(':disabled, [aria-disabled="true"], [data-disabled], [inert]')) return false;
+    const nativeSelect = findReactModelSelect(row);
+    if (typeof nativeSelect !== 'function') return false;
+    const source = Function.prototype.toString.call(nativeSelect);
+    if (!source.includes('preventDefault') || !source.includes('onSelect')) return false;
+    gpt56NativeSelect = nativeSelect;
+    gpt56NativeSelectSource = source;
+    return true;
+  }
+
+  function findDormantNativeGpt56Choice() {
+    for (const row of document.querySelectorAll(MODEL_CHOICE_SELECTOR)) {
+      if (!(row instanceof Element) || row.hasAttribute('data-bf-quick-model')) continue;
+      if (modelRowTitle(row) !== 'gpt-5.6') continue;
+      if (row.matches(':disabled, [aria-disabled="true"], [data-disabled], [inert]')) continue;
+      captureGpt56NativeSelect(row);
+      return row;
+    }
+    return null;
+  }
+
+  function markGpt56Unavailable(button) {
+    if (!button?.isConnected) return;
+    button.setAttribute('data-bf-model-unavailable', '');
+    setTimeout(() => button.removeAttribute('data-bf-model-unavailable'), 1800);
+  }
+
+  function invokeGpt56NativeSelect(button) {
+    console.info('[BFE 5.6] checking native selection', { cachedHandler: typeof gpt56NativeSelect === 'function' });
+    const dormantNative = findDormantNativeGpt56Choice();
+    if (dormantNative) {
+      dormantNative.click();
+      return true;
+    }
+    if (typeof gpt56NativeSelect !== 'function') {
+      markGpt56Unavailable(button);
+      console.warn('[BraveFox Enhancer] GPT-5.6 native selector has not been captured in this page session.');
+      return false;
+    }
+    try {
+      gpt56NativeSelect({
+        preventDefault() {},
+        target: button instanceof Element ? button : document.body
+      });
+      return true;
+    } catch (error) {
+      markGpt56Unavailable(button);
+      console.warn('[BraveFox Enhancer] GPT-5.6 native selector could not be invoked.', error);
+      return false;
+    }
+  }
+
+  function activateGpt56PreservedRoute(button) {
+    return invokeGpt56NativeSelect(button);
+  }
+
   function modelRowTitle(row) {
     return normalizeText(row.textContent).replace(/[‑–]/g, '-')
       .split(/poistuu käytöstä|retires?\b|retiring\b|deprecated\b|will be retired/)[0].trim();
@@ -466,8 +567,10 @@
       clearTimeout(timer);
       pendingQuickModel = null;
     }
+    let picker56State = "submenu not observed";
     function findChoice() {
       if (pendingQuickModel !== finish) return;
+      if (location.href !== initialUrl) return finish();
       const controlled = document.getElementById(trigger.getAttribute('aria-controls') || '');
       for (const popup of document.querySelectorAll(modelPopup)) {
         if (popup === main && trigger.isConnected) continue;
@@ -481,7 +584,12 @@
         openedPopup = popup;
         popup.setAttribute('data-bf-legacy-popup', '');
         const choice = rows[titles.indexOf(normalizeText(name))];
+        if (normalizeText(name) === 'gpt-5.6') {
+          picker56State = !choice ? 'row missing' : choice.matches(':disabled, [aria-disabled="true"], [data-disabled]') ? 'row disabled' : 'row enabled';
+          if (choice && picker56State === 'row enabled') console.info('[BFE 5.6] native row enabled');
+        }
         if (!choice || choice.matches(':disabled, [aria-disabled="true"], [data-disabled]')) continue;
+        if (normalizeText(name) === 'gpt-5.6') captureGpt56NativeSelect(choice);
         finish();
         choice.click();
         return;
@@ -489,9 +597,10 @@
     }
     pendingQuickModel = finish;
     observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true,
-      attributes: true, attributeFilter: ['aria-controls', 'data-state', 'disabled', 'aria-disabled'] });
+      attributes: true, attributeFilter: ['aria-controls', 'data-state', 'disabled', 'aria-disabled', 'data-disabled', 'hidden', 'role', 'aria-labelledby'] });
     timer = setTimeout(() => {
       finish();
+      if (normalizeText(name) === 'gpt-5.6' && location.href === initialUrl) console.info('[BFE 5.6] lookup timed out', picker56State);
       if (openedPopup?.isConnected) {
         openedPopup.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
       }
@@ -500,7 +609,7 @@
         button.setAttribute('data-bf-model-unavailable', '');
         setTimeout(() => button.removeAttribute('data-bf-model-unavailable'), 1800);
       }
-    }, 1400);
+    }, normalizeText(name) === 'gpt-5.6' ? 3500 : 1400);
     const cancel = () => { if (pendingQuickModel === finish) finish(); };
     document.addEventListener?.('pointerdown', cancel, true);
     document.addEventListener?.('keydown', cancelOnKey, true);
@@ -517,6 +626,7 @@
   }
 
   function updateQuickModels(row) {
+    captureGpt56NativeSelect(row);
     const existing = quickRows.get(row);
     const olderLabel = /^(?:vanhemmat mallit|older models|legacy models)$/;
     const older = olderLabel.test(normalizeText(row.textContent)) ||
@@ -539,11 +649,16 @@
     button.className = row.className;
     button.setAttribute('role', 'menuitem');
     button.setAttribute('data-bf-quick-model', 'GPT-5.6');
+    button.setAttribute('data-bf-gpt56-shortcut', 'true');
     button.textContent = 'GPT-5.6';
     button.addEventListener('click', event => {
       event.preventDefault();
       event.stopPropagation();
-      selectQuickModel(row, 'GPT-5.6', button);
+      if (typeof gpt56NativeSelect === 'function') {
+        void activateGpt56PreservedRoute(button);
+        return;
+      }
+      selectQuickModel(row, 'GPT-5.6', button, () => { void activateGpt56PreservedRoute(button); });
     });
     button.addEventListener('keydown', event => {
       if (!['Enter', ' ', 'ArrowRight'].includes(event.key)) return;
@@ -5638,6 +5753,45 @@
     location.assign(url.href);
   }
 
+  function syncStandaloneGpt56PreservationEntry(menu, rows, title, picker) {
+    if (!(menu instanceof Element)) return;
+    const existing = Array.from(menu.querySelectorAll('[data-bf-gpt56-preserved-row="true"]'))
+      .find(row => row.closest(modelPopup) === menu);
+    const native = rows.find(row => modelRowTitle(row) === 'gpt-5.6');
+    const older = rows.find(row => row.hasAttribute('data-bf-older-models') ||
+      /^(?:vanhemmat mallit|older models|legacy models)$/.test(modelRowTitle(row)));
+    const quick = Array.from(menu.querySelectorAll('[data-bf-quick-model="GPT-5.6"]'))
+      .find(row => row.closest(modelPopup) === menu && !row.hasAttribute('data-bf-gpt56-preserved-row'));
+
+    // The normal native/submenu path wins whenever it still exists. A standalone
+    // preservation row is only needed if both GPT-5.6 and Older Models disappear.
+    if (!picker || native || older || quick) {
+      existing?.remove();
+      return;
+    }
+
+    const hasModelRows = rows.some(row => /^(?:gpt|chatgpt)[ -]?\d/.test(title(row)));
+    if (!hasModelRows || existing) return;
+
+    const anchor = rows.find(row => /^gpt[ -]?6(?:\b|[.-])/.test(title(row))) || rows[0];
+    if (!(anchor instanceof Element) || !anchor.parentElement) return;
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = anchor.className;
+    button.setAttribute('role', 'menuitem');
+    button.setAttribute('data-bf-quick-model', 'GPT-5.6');
+    console.info('[BFE 5.6] main picker has no native row or Older Models trigger at this scan');
+    button.setAttribute('data-bf-gpt56-preserved-row', 'true');
+    button.textContent = 'GPT-5.6';
+    button.addEventListener('click', event => {
+      event.preventDefault();
+      event.stopPropagation();
+      void activateGpt56PreservedRoute(button);
+    });
+    anchor.before(button);
+  }
+
   function syncGptSixMenu(menu) {
     const rows = Array.from(menu.querySelectorAll(MODEL_CHOICE_SELECTOR)).filter(row =>
       row.closest(modelPopup) === menu && !row.hasAttribute('data-bf-quick-model') &&
@@ -5649,6 +5803,8 @@
     const native = rows.find(row => /^gpt[ -]?6$/.test(title(row)));
     const older = rows.find(row => row.hasAttribute('data-bf-older-models'));
     const picker = astra || sol || native || /^(?:valitse malli|select (?:a )?model|choose (?:a )?model)/.test(normalizeText(menu.textContent));
+    for (const row of rows) captureGpt56NativeSelect(row);
+    syncStandaloneGpt56PreservationEntry(menu, rows, title, picker);
     for (const row of rows) {
       row.toggleAttribute('data-bf-six-hidden', !!picker && (row === astra || (astra && row === native) || /^(?:default|oletus)$/.test(title(row))));
     }
@@ -15780,6 +15936,7 @@
         conversationArchiveExistenceApiHealthyAt = Date.now();
 
         const payload = await response.json();
+        log56Route(payload, conversationId);
         const archiveSync = Promise.resolve(archiveConversationPayload(conversationId, payload))
           .catch(() => false)
           .finally(() => {
