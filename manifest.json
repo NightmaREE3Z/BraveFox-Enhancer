@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "BraveFox Enhancer",
-  "version": "30.4.2",
+  "version": "30.4.5",
   "description": "Makes everyday browsing more peaceful by filtering out content.",
   "background": {
     "service_worker": "background.js",
@@ -1004,7 +1004,6 @@
         "https://lite.irc-galleria.net/user/*",
         "https://irc.fi/user/*",
         "https://kuvake.net/*",
-        "https://www.tiktok.com/*",
         "https://github.com/*",
         "https://www.snapchat.com/*",
         "https://gemini.google.com/*",

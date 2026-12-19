@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         IGCleaner
-// @version	 30.1.3
-// @date	 2026-12-04
+// @version	 30.4.5
+// @date	 2026-12-19
 // @description  Trying to make my Instagram experience tolerable.
 // @match        *://www.instagram.com/*
 // @match        *://www.instagram.com/?next=%2F/*
@@ -471,7 +471,7 @@ const keywordsToHide = [
 	/m1ska/i, /m1sk4/i, /Milli/i, /Niina/i, /Jasmin/i, /Saana/i, /Veera/i, /Saya Kamitani/i, /misk4/i, /misk3/i, /m1sk3/i, /m1ske/i, /m1mmuska/i, /misk33waaa/i, /vsco\.co/i,
 	/misk33wa/i, /misk3waa/i, /misk3waaa/i, /miskaawq9/i, /misk3wa/i, /Matilda/i, /Kamitani/i, /Minja/i, /Nikkita/i, /linktr\.ee/i, /misk33waa/i, /Myös Metalta/i, /mallikuva/i,
 	/Sinulle ehdotettua/i, /Sinulle ehdotettu/i, /Suggested for you/i,  /@lovable\.dev/i, /@lovable\.ai/i, /@lovable.ai/i, /lovable.ai/i, /lovable ai/i, /modeling/i, /Kelani/i,
-	/Monroe/i, /Chantel/i, /Zaria/i, /Jaida/i, /Elegance Brand/i, /By Elegance/i, 
+	/Monroe/i, /Chantel/i, /Zaria/i, /Jaida/i, /Elegance Brand/i, /By Elegance/i, /League of Legends/i, /Fortnite/i,
 
 	// Regex Hashtags
 	/#perse/i, /#pylly/i, /#tissit/i, /#takapuoli/i, /#takamus/i, /#boobs/i, /#boobies/i, /#boobie/i, /#booty/i, /#butt/i, /#babe/i, /#bestie/i, /#aigen/i, /#aigenerated/i, 
@@ -579,18 +579,24 @@ try { window.__ig2955SyncNotificationSuggestionsV361?.(); } catch {}
 // ===== TikTok SPA filtering — shared Instagram regexes and account list =====
 // Runs in its own early branch. Instagram feed/network observers never touch TikTok.
 function installTikTokFilteringV2983() {
-    const TIKTOK_HOME_V2983 = 'https://www.tiktok.com/';
+    const TIKTOK_HOME_V2983 = 'about:blank';
     const TIKTOK_DIRECT_REDIRECTS_V2983 = [
-        'arabran', '1mmus', 'st.se.mim', 'joiskang', 'atarii', 'skavaa', 'karabrannbacka'
+        'arabran', '1mmus', 'st.se.mim', 'skavaa', 'karabrannbacka'
     ];
+    const userCard = 'article[data-e2e="recommend-card"]';
+    const dramaCard = '[data-e2e="short-drama-library-card"]';
+    const topicChip = '[data-testid="tux-web-interaction-container"][class*="tux-chip__"]';
+    const liveCategory = '[data-e2e="discover_category-list-cover-img"]';
+    const screenedCards = [userCard, dramaCard, topicChip, liveCategory].join(', ');
     const TIKTOK_SCAN_SELECTOR_V2983 = [
+        screenedCards,
         '[id^="grid-item-container-"]',
         'a[href^="/@"][data-discover="true"]',
         '[data-e2e="discover_category-list-live-card"]',
         '[data-e2e="recommend-list-item-container"]',
         '[data-e2e="user-post-item"]',
         'li[data-e2e="content-sug-item"]',
-        'a[data-e2e="discover-nav-category-tab"]',
+        '[data-e2e="discover-nav-category-tab"]',
         // TikTok upcoming LIVE events. Use the event-card root, not the inner
         // title/organizer, so a blocked match leaves no empty card behind.
         'div.ehn1xzb0'
@@ -643,6 +649,7 @@ function installTikTokFilteringV2983() {
     function tokRedirectV2983() {
         if (redirecting) return true;
         redirecting = true;
+        document.documentElement?.style.setProperty('display', 'none', 'important');
         document.documentElement?.classList.add(TIKTOK_ROUTE_CLASS_V2983);
         try { window.stop?.(); } catch {}
         try { location.replace(TIKTOK_HOME_V2983); return true; } catch {}
@@ -656,6 +663,8 @@ function installTikTokFilteringV2983() {
             const url = new URL(href, location.href);
             if (url.hostname !== 'tiktok.com' && !url.hostname.endsWith('.tiktok.com')) return false;
             const path = decodeURIComponent(url.pathname || '/');
+            if (path !== '/' && !/^\/following\/?$/i.test(path) && !/^\/@[a-z0-9._]+(?:\/live|\/(?:photo|video)\/\d+)?\/?$/i.test(path) &&
+                !/^\/live(?:\/[\p{L}\p{N}._~-]+)*\/?$/iu.test(path)) return true;
             const full = (path + url.search).toLowerCase();
             // Seven existing extra-sites.js URL redirects are owned here exclusively.
             if (TIKTOK_DIRECT_REDIRECTS_V2983.some(term => full.includes(term))) return true;
@@ -669,16 +678,22 @@ function installTikTokFilteringV2983() {
             // Category destinations are independent SPA routes under /live/.
             if (/^\/live\//i.test(path)) {
                 const category = path.replace(/^\/live\//i, '').split('/').join(' ');
-                if (tokMatchesKeywordV2983(category)) return true;
+                if (tokMatchesKeywordV2983(category) || category.split(' ').some(tokMatchesUsernameV2983)) return true;
             }
-        } catch {}
+        } catch { return true; }
         return false;
     }
 
     function tokBlockedItemV2983(node) {
         if (!node?.matches?.(TIKTOK_SCAN_SELECTOR_V2983)) return false;
+        if (node.matches('[data-e2e="discover-nav-category-tab"]')) {
+            const labels = [node.textContent, node.title, node.getAttribute('aria-label')];
+            if (node.href && tokIsBlockedRouteV2983(node.href)) return true;
+            return labels.some(label => label && (tokMatchesUsernameV2983(label.trim().replace(/^#/, '')) ||
+                extractHandlesFromText(label).some(tokMatchesUsernameV2983)));
+        }
         let textParts = [];
-        if (node.matches('li[data-e2e="content-sug-item"], a[data-e2e="discover-nav-category-tab"]')) {
+        if (node.matches('li[data-e2e="content-sug-item"], [data-e2e="discover-nav-category-tab"]')) {
             textParts.push(node.textContent || '');
         } else if (node.matches('a[href^="/@"][data-discover="true"]')) {
             // Only profile-result cards, never ordinary profile navigation links.
@@ -720,9 +735,61 @@ function installTikTokFilteringV2983() {
         });
     }
 
+    function screenTikTokCard(node) {
+        const labels = new Set();
+        const add = value => {
+            const text = value?.trim();
+            if (text) labels.add(text);
+            return text;
+        };
+        add(node.getAttribute('aria-label'));
+        add(node.title);
+        let ready;
+        if (node.matches(userCard)) {
+            const name = add(node.querySelector('[data-e2e="user-title"]')?.textContent);
+            const handle = add(node.querySelector('[data-e2e="user-subtitle"]')?.textContent);
+            let linked = false;
+            for (const link of node.querySelectorAll('a[href]')) {
+                const user = add(tokGetUserFromLinkV2983(link.href));
+                if (user) linked = true;
+                add(link.getAttribute('aria-label'));
+            }
+            ready = name && handle && linked;
+        } else if (node.matches(liveCategory)) {
+            const heading = add(node.querySelector('h3')?.textContent);
+            const link = node.querySelector('a[href]');
+            add(link?.title);
+            add(link?.getAttribute('aria-label'));
+            ready = heading && link && !tokIsBlockedRouteV2983(link.href);
+            if (ready) {
+                const slug = add(decodeURIComponent(link.pathname.split('/').filter(Boolean).pop() || ''));
+                if (slug) add(slug.replace(/[_-]+/g, ' '));
+            }
+        } else if (node.matches(dramaCard)) {
+            const title = add(node.querySelector('[class*="PLibraryDramaTitle"]')?.textContent);
+            add(node.querySelector('[class*="PLibraryDramaTheme"]')?.textContent);
+            ready = title;
+        } else {
+            ready = add(node.textContent);
+        }
+        for (const image of node.querySelectorAll('img[alt]')) add(image.alt);
+        const blocked = Array.from(labels).some(text => tokMatchesUsernameV2983(text) ||
+            extractHandlesFromText(text).some(tokMatchesUsernameV2983));
+        node.toggleAttribute('data-bf-card-ok', !!ready && !blocked);
+        if (!ready || blocked) {
+            for (const video of node.querySelectorAll('video')) {
+                if (!video.paused) video.pause();
+            }
+        }
+        return blocked;
+    }
+
     function tokCheckItemV2983(node) {
         if (!node?.isConnected || !node.matches?.(TIKTOK_SCAN_SELECTOR_V2983)) return;
-        const blocked = tokBlockedItemV2983(node);
+        const blocked = node.matches(screenedCards) ? screenTikTokCard(node) : tokBlockedItemV2983(node);
+        if (node.matches('[data-e2e="discover-nav-category-tab"]')) {
+            node.toggleAttribute('data-bf-topic-ok', !blocked && !!node.textContent.trim());
+        }
         if (blocked !== node.classList.contains(TIKTOK_CSS_CLASS_V2983)) {
             node.classList.toggle(TIKTOK_CSS_CLASS_V2983, blocked);
             if (blocked) {
@@ -740,22 +807,209 @@ function installTikTokFilteringV2983() {
         }
     }
 
+    const tokSearchCloseV2983 = [
+        '[data-e2e="modal-close-inner-button"]', '[data-e2e="modal-close-outer-button"]',
+        '[data-e2e="modal-close-button"]', '[data-e2e="login-close"]',
+        '[aria-label="Close" i]', '[aria-label="Sulje" i]', '[title="Close" i]', '[title="Sulje" i]',
+        '[class*="DivCloseWrapper"]', '[class*="ButtonClose"]', '[class*="DivCloseButton"]'
+    ].join(',');
+    function tokSearchPromptTextV2983(value) {
+        const text = String(value || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        return /voit hakea suosittua sisältöä kirjauduttuasi sisään|kirjaudu sisään hakeaksesi|log in to search|sign in to search|search (?:for )?(?:popular|trending) content (?:after|by) logging in/.test(text);
+    }
+
+    // Keep TikTok's search dialog mounted. Its close handler navigates home.
+    let tokHiddenSearchV2983 = null;
+    let tokSearchQueuedV2983 = false;
+
+    function tokFindSearchPromptV2983() {
+        if (disposed || redirecting || !/^\/search(?:\/|$)/i.test(location.pathname)) return null;
+        const candidates = '[role="dialog"], [aria-modal="true"], #login-modal, [data-e2e="login-modal"], [class*="DivModalContainer"], ' + tokSearchCloseV2983;
+        for (const candidate of document.querySelectorAll(candidates)) {
+            let box = candidate;
+            let target = null;
+            for (let depth = 0; box && box !== document.body && depth < 14; depth++, box = box.parentElement) {
+                if (box.matches('main, [role="main"], #root, #app, #__next') ||
+                    box.querySelector('main, [role="main"], nav, [data-e2e="search-user-input"]')) break;
+                const text = box.textContent || '';
+                if (text.length > 4000) break;
+                if (!tokSearchPromptTextV2983(text) ||
+                    !/(?:qr[- ]?(?:kood|code)|jatka käyttämällä|continue with|use phone or email)/i.test(text)) continue;
+                if (box.querySelector('input[type="password"], input[autocomplete="one-time-code"]')) break;
+                if (!target || box.matches('[role="dialog"], [aria-modal="true"], #login-modal, [class*="Modal"], [class*="Portal"]') ||
+                    getComputedStyle(box).position === 'fixed') target = box;
+            }
+            if (target) return target;
+        }
+        return null;
+    }
+
+    function tokQueueSearchLoginV2983() {
+        if (tokSearchQueuedV2983 || (!tokHiddenSearchV2983 && !/^\/search(?:\/|$)/i.test(location.pathname))) return;
+        tokSearchQueuedV2983 = true;
+        queueMicrotask(() => {
+            tokSearchQueuedV2983 = false;
+            const target = tokFindSearchPromptV2983();
+            if (target === tokHiddenSearchV2983) return;
+            tokHiddenSearchV2983?.removeAttribute('data-bf-search-prompt');
+            tokHiddenSearchV2983 = target;
+            target?.setAttribute('data-bf-search-prompt', '');
+            document.documentElement?.toggleAttribute('data-bf-search-unlock', Boolean(target));
+        });
+    }
+
     function tokScanV2983(root = document) {
         if (redirecting || disposed || !root) return;
+        if (root === document) { tokQueueSearchLoginV2983(); checkViewer(); }
         if (root.nodeType === 1) tokCheckItemV2983(root);
         root.querySelectorAll?.(TIKTOK_SCAN_SELECTOR_V2983).forEach(tokCheckItemV2983);
         // For a profile, scope description checks to profile metadata, not the whole page.
         if (tokPathUserV2983(location.pathname)) {
             const fields = document.querySelectorAll('[data-e2e="user-title"], [data-e2e="user-subtitle"], [data-e2e="user-bio"]');
-            if (Array.from(fields).some(el => tokMatchesKeywordV2983(el.textContent || ''))) tokRedirectV2983();
+            if (Array.from(fields).some(el => !el.closest(screenedCards) && tokMatchesKeywordV2983(el.textContent || ''))) tokRedirectV2983();
         }
     }
 
+    const postPath = /^\/@[\w.]+\/(?:video|photo)\/(\d+)\/?$/i;
+    const panel = '[class*="RightPanelContainer"], [class*="DivComment"], [data-e2e^="comment-"]';
+    const related = '[class*="DivRelatedTabContainer"], [data-e2e="video-detail-related-video"]';
+    const hero = 'html[data-bf-live-directory] [class~="aspect-[1096/484]"]';
+    const switched = new WeakMap();
+    let pinned = postPath.exec(location.pathname)?.[1];
+    let pinnedURL = location.href;
+
+    function protectMedia(media) {
+        if (media?.matches?.("video,audio") && media.closest(hero + ', ' + related + ', [data-bf-extra-post]')) {
+            media.autoplay = false;
+            media.muted = true;
+            if (!media.paused) media.pause();
+        }
+    }
+    function checkViewer() {
+        if (pinned) {
+            for (const box of document.querySelectorAll('[class*="RightPanelContainer"]')) {
+                const list = box.querySelector(related);
+                const button = box.querySelector('[class*="RightPanelHeader"] button[data-testid="tux-web-tab-bar"]');
+                if (list && button && (switched.get(list) || 0) < 3 && !box.querySelector('[class*="DivCommentMain"]')) {
+                    switched.set(list, (switched.get(list) || 0) + 1);
+                    button.click();
+                }
+            }
+        }
+        // Only suppress identified siblings of the linked post. Keep layout
+        // intact for virtualized feeds and never guess from the first link.
+        const extra = new Set();
+        if (pinned) {
+            const selector = 'article[data-e2e*="feed"], [id^="one-column-item-"], [data-e2e="feed-item"], [data-e2e="recommend-list-item-container"]';
+            const cards = Array.from(document.querySelectorAll(selector));
+            const ids = new Map(cards.map(card => {
+                const keys = new Set();
+                for (const link of card.querySelectorAll('a[href*="/video/"], a[href*="/photo/"]')) {
+                    if (link.closest(selector) !== card || link.closest(panel + ', ' + related)) continue;
+                    const key = postPath.exec(link.pathname)?.[1];
+                    if (key) keys.add(key);
+                }
+                return [card, keys];
+            }));
+            for (const [current, keys] of ids) {
+                if (!keys.has(pinned)) continue;
+                for (const [card, other] of ids) {
+                    if (card.parentElement === current.parentElement && other.size === 1 && !other.has(pinned) &&
+                        !card.querySelector(panel)) extra.add(card);
+                }
+            }
+        }
+        document.querySelectorAll('[data-bf-extra-post]').forEach(card => {
+            if (!extra.has(card)) card.removeAttribute('data-bf-extra-post');
+        });
+        extra.forEach(card => card.toggleAttribute('data-bf-extra-post', true));
+        document.querySelectorAll('video,audio').forEach(protectMedia);
+    }
+    function lockFeed(event) {
+        if (!pinned || event.ctrlKey || event.metaKey || event.target.closest?.(panel + ', input, textarea, [contenteditable="true"], [role="slider"]')) return;
+        if (event.type === 'keydown' && !['ArrowUp','ArrowDown','PageUp','PageDown','Home','End','j','k','J','K'].includes(event.key)) return;
+        if (event.type === 'wheel' && Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+        event.stopImmediatePropagation();
+        event.preventDefault();
+    }
+    let touchOrigin;
+    window.addEventListener('touchstart', event => {
+        touchOrigin = event.touches.length === 1 ? event.touches[0] : null;
+    }, {capture:true, passive:true});
+    window.addEventListener('touchmove', event => {
+        if (!pinned || !touchOrigin || event.touches.length !== 1) return;
+        const point = event.touches[0];
+        if (Math.abs(point.clientY - touchOrigin.clientY) > Math.abs(point.clientX - touchOrigin.clientX)) lockFeed(event);
+    }, {capture:true, passive:false});
+    window.addEventListener('keydown', lockFeed, true);
+    window.addEventListener('wheel', lockFeed, {capture:true, passive:false});
+    document.addEventListener('play', e => protectMedia(e.target), true);
+    window.navigation?.addEventListener('navigate', e => {
+        if (!pinned || !e.cancelable || e.navigationType === 'traverse' || !e.destination.sameDocument) return;
+        const id = postPath.exec(new URL(e.destination.url).pathname)?.[1];
+        if (id && id !== pinned) e.preventDefault();
+    });
+
     function tokInjectCSSV2983() {
+        document.documentElement?.toggleAttribute('data-bf-live-directory', /^\/live(?:\/|$)/i.test(location.pathname));
+        document.documentElement?.toggleAttribute('data-bf-post', !!pinned);
+        // Arm before the stylesheet guard, including same-document route changes.
+        document.documentElement?.toggleAttribute('data-bf-tok-search', /^\/search(?:\/|$)/i.test(location.pathname));
         if (document.getElementById(TIKTOK_STYLE_ID_V2983)) return;
         const style = document.createElement('style');
         style.id = TIKTOK_STYLE_ID_V2983;
         style.textContent = `
+            :is(${screenedCards}):not([data-bf-card-ok]),
+            [data-e2e="discover-nav-category-tab"]:not([data-bf-topic-ok]),
+            html[data-bf-live-directory] [class~="max-w-1800"]:has(> [class~="aspect-[1096/484]"]), ${hero},
+            ${related}, [data-e2e="video-detail-side-banners"],
+            [class*="RightPanelHeader"] [class*="tux-tabbar__item-container"] > div:nth-child(2),
+            :is(aside, [class*="RightPanelContainer"]) :is([data-e2e="recommend-list-item-container"], [data-e2e="recommend-list"], [class*="DivRecommendList"]),
+            [data-e2e*="suggested-account"], [data-e2e*="related-video"],
+            [class*="DivSuggestedAccount"],
+            [data-e2e="nav-search"],
+            [data-e2e="content-sug-item"],
+            html[data-bf-post] :is(
+                [data-e2e="arrow-up"],[data-e2e="arrow-down"],[class*="ButtonBasicButtonContainer-StyledVideoSwitch"],
+                [data-e2e="browse-video-next"],[data-e2e="browse-video-prev"]) {
+                display: none !important;
+                transition: none !important;
+            }
+            html[data-bf-post] [data-bf-extra-post] {
+                opacity: 0 !important;
+                pointer-events: none !important;
+                transition: none !important;
+            }
+            html[data-bf-post] :is([class*="RightPanelContainer"],[class*="DivCommentListContainer"]) {
+                overscroll-behavior-y: contain;
+            }
+            /* Cover the login shell even while TikTok is still adding its text. */
+            html[data-bf-tok-search] :is(#login-modal, [data-e2e="login-modal"], [data-e2e="login-modal-container"],
+                [class*="DivLoginModal"], [class*="DivLoginContainer"], [class*="DivLoginWrapper"]),
+            html[data-bf-tok-search] :is([role="dialog"], [aria-modal="true"], [class*="DivModalContainer"],
+                [class*="DivModalRoot"], [class*="DivModalWrapper"], [class*="DivModalMask"], [class*="DivPortal"])
+                :is([data-e2e="login-modal"], #login-modal),
+            html[data-bf-tok-search] :is([role="dialog"], [aria-modal="true"], [class*="DivModalContainer"],
+                [class*="DivModalRoot"], [class*="DivModalWrapper"], [class*="DivModalMask"], [class*="DivPortal"]):has(
+                #login-modal, [data-e2e="login-modal"], [data-e2e="login-modal-container"], [class*="DivLoginContainer"],
+                [class*="DivLoginWrapper"], [class*="DivLoginModal"], [data-e2e="login-modal-title"]),
+            html[data-bf-tok-search] :is([class*="DivModalMask"], [class*="DivModalOverlay"], [class*="DivModalBackdrop"]):has(~ :is(#login-modal, [data-e2e="login-modal"])),
+            html[data-bf-tok-search] :is(#login-modal, [data-e2e="login-modal"]) ~ :is([class*="DivModalMask"], [class*="DivModalOverlay"], [class*="DivModalBackdrop"]),
+            [data-bf-search-prompt],
+            :is([class*="Mask"], [class*="Backdrop"], [class*="Overlay"]):has(~ [data-bf-search-prompt]),
+            [data-bf-search-prompt] ~ :is([class*="Mask"], [class*="Backdrop"], [class*="Overlay"]) {
+                visibility: hidden !important;
+                opacity: 0 !important;
+                animation: none !important;
+                display: none !important;
+                pointer-events: none !important;
+                transition: none !important;
+            }
+            html[data-bf-search-unlock], html[data-bf-search-unlock] body {
+                overflow-y: auto !important;
+                pointer-events: auto !important;
+            }
+
             /* Event cards are hidden only while their title and organizer are
                being inspected. Matched cards use the normal full-card collapse. */
             div.ehn1xzb0:not([data-bravefox-tiktok-event-scanned-v2983="1"]) {
@@ -848,6 +1102,13 @@ function installTikTokFilteringV2983() {
     function tokOnRouteV2983() {
         if (disposed || redirecting) return;
         const next = location.href;
+        const id = postPath.exec(location.pathname)?.[1];
+        if (pinned && id && pinned !== id) {
+            location.replace(pinnedURL);
+            return;
+        }
+        pinned = id;
+        pinnedURL = next;
         if (next !== lastRoute) lastRoute = next;
         if (tokIsBlockedRouteV2983(next)) { tokRedirectV2983(); return; }
         tokInjectCSSV2983();
@@ -865,23 +1126,30 @@ function installTikTokFilteringV2983() {
 
     const onClick = event => {
         const anchor = event.target?.closest?.('a[href]');
-        if (!anchor || !tokIsBlockedRouteV2983(anchor.href)) return;
+        if (!anchor) return;
+        if (!tokIsBlockedRouteV2983(anchor.href)) {
+            if (postPath.test(anchor.pathname) && anchor.origin === location.origin && !event.ctrlKey && !event.metaKey &&
+                !event.shiftKey && !event.button && anchor.target !== '_blank' && anchor.pathname !== location.pathname) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                location.assign(anchor.href);
+            }
+            return;
+        }
         event.preventDefault();
         event.stopPropagation();
         event.stopImmediatePropagation?.();
-        tokRedirectV2983();
     };
-    document.addEventListener('click', onClick, true);
+    window.addEventListener('click', onClick, true);
 
     const onSearchCommit = event => {
         if (event.type === 'keydown' && event.key !== 'Enter') return;
         const input = event.target?.closest?.('input[name="q"], input[data-e2e="search-user-input"], input[type="search"]') ||
             event.target?.querySelector?.('input[name="q"], input[data-e2e="search-user-input"], input[type="search"]');
-        if (!input || !tokMatchesKeywordV2983(input.value || '') && !tokMatchesUsernameV2983(input.value || '')) return;
+        if (!input) return;
         event.preventDefault();
         event.stopPropagation();
         event.stopImmediatePropagation?.();
-        tokRedirectV2983();
     };
     document.addEventListener('keydown', onSearchCommit, true);
     document.addEventListener('submit', onSearchCommit, true);
@@ -890,8 +1158,13 @@ function installTikTokFilteringV2983() {
         if (redirecting || disposed) return;
         if (location.href !== lastRoute) tokOnRouteV2983();
         if (redirecting) return;
+        tokQueueSearchLoginV2983();
+        if (mutations.some(m => m.addedNodes.length || m.attributeName === 'href' || m.attributeName === 'data-e2e')) checkViewer();
         let requiresFullScan = false;
+        const changedCards = new Set();
         for (const mutation of mutations) {
+            const owner = (mutation.target.nodeType === 1 ? mutation.target : mutation.target.parentElement)?.closest(screenedCards);
+            if (owner && owner !== (mutation.target.nodeType === 1 ? mutation.target : mutation.target.parentElement)?.closest(TIKTOK_SCAN_SELECTOR_V2983)) changedCards.add(owner);
             if (mutation.type === 'childList') {
                 for (const added of mutation.addedNodes) {
                     if (added.nodeType !== 1) continue;
@@ -912,6 +1185,7 @@ function installTikTokFilteringV2983() {
                 else requiresFullScan = true;
             }
         }
+        changedCards.forEach(tokCheckItemV2983);
         if (requiresFullScan && observerTimer === null) {
             observerTimer = setTimeout(() => {
                 observerTimer = null;
@@ -929,14 +1203,22 @@ function installTikTokFilteringV2983() {
         observer = new MutationObserver(tokOnMutationV2983);
         observer.observe(root, {
             childList: true, subtree: true, characterData: true,
-            attributes: true, attributeFilter: ['href', 'alt', 'title', 'aria-label']
+            attributes: true, attributeFilter: ['href', 'alt', 'title', 'aria-label', 'data-e2e', 'data-testid', 'data-drama-id']
         });
         tokScanV2983();
     }
     tokStartObserverV2983();
-    if (!observer) document.addEventListener('DOMContentLoaded', tokStartObserverV2983, { once: true });
+    if (!observer) {
+        const early = new MutationObserver(() => {
+            if (document.documentElement) { early.disconnect(); tokStartObserverV2983(); }
+        });
+        early.observe(document, {childList:true});
+    }
 
-    function tokOnPopV2983() { tokOnRouteV2983(); }
+    function tokOnPopV2983(event) {
+        if (event?.type === 'popstate' || event?.navigationType === 'traverse') pinned = null;
+        tokOnRouteV2983();
+    }
     window.addEventListener('popstate', tokOnPopV2983);
     window.addEventListener('hashchange', tokOnPopV2983);
     window.addEventListener('pageshow', tokOnPopV2983);
@@ -948,6 +1230,9 @@ function installTikTokFilteringV2983() {
         const original = history[method];
         if (typeof original !== 'function') continue;
         history[method] = function() {
+            const target = arguments[2] && new URL(arguments[2], location.href);
+            const id = target && postPath.exec(target.pathname)?.[1];
+            if (pinned && id && id !== pinned) return;
             const before = location.href;
             const result = original.apply(this, arguments);
             if (location.href !== before) tokOnRouteV2983();
