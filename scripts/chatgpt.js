@@ -1002,6 +1002,8 @@
     timeZone: 'Europe/Helsinki'
   };
 
+  const DOT_MESSAGE_ROW_SELECTOR = 'article.message-row:is(.self[data-dot-quote-author], [data-dot-message="true"])';
+  const DOT_MESSAGE_HEADER_ATTR = 'data-bravefox-dot-header';
   const MESSAGE_TURN_ATTR = 'data-bravefox-message-turn';
   const MESSAGE_TURN_KEY_ATTR = 'data-bravefox-message-turn-key';
   const MESSAGE_META_ATTR = 'data-bravefox-message-meta';
@@ -2060,6 +2062,7 @@
     }
   }, true);
 
+  installDotInstructionsGate();
   restoreProtectedLibraryNavigationSession();
 
   const bridgedInstructionsTarget = getInstructionsAuthBridgeTarget(location.href);
@@ -3048,8 +3051,6 @@
 
       /* BraveFox ChatGPT navigation cleanup: old + new sidebar generations.
        * These selectors run at document_start so removed destinations never flash. */
-      /* The built-in Orbit/Oma dot entry is temporary while the sidebar hydrates. */
-      button[data-sidebar-destination="builtin:orbit"],
       button[data-sidebar-destination="builtin:customize"],
       button[data-sidebar-destination="builtin:skills"],
       button[data-initial-home-action="explore"],
@@ -3089,9 +3090,9 @@
       html.${SIDEBAR_TOP_WAIT_CLASS} nav a[data-sidebar-item="true"],
       html.${SIDEBAR_TOP_WAIT_CLASS} aside a[data-sidebar-item="true"],
       html.${SIDEBAR_TOP_WAIT_CLASS} [data-testid*="sidebar"] a[data-sidebar-item="true"],
-      html.${SIDEBAR_TOP_WAIT_CLASS} nav button[data-sidebar-destination],
-      html.${SIDEBAR_TOP_WAIT_CLASS} aside button[data-sidebar-destination],
-      html.${SIDEBAR_TOP_WAIT_CLASS} [data-testid*="sidebar"] button[data-sidebar-destination],
+      html.${SIDEBAR_TOP_WAIT_CLASS} nav button[data-sidebar-destination]:not([data-sidebar-destination="builtin:orbit"]),
+      html.${SIDEBAR_TOP_WAIT_CLASS} aside button[data-sidebar-destination]:not([data-sidebar-destination="builtin:orbit"]),
+      html.${SIDEBAR_TOP_WAIT_CLASS} [data-testid*="sidebar"] button[data-sidebar-destination]:not([data-sidebar-destination="builtin:orbit"]),
       [${SIDEBAR_STAGE_HIDDEN_ATTR}="top"],
       html.${SIDEBAR_RECENTS_WAIT_CLASS} nav a[href^="/c/"],
       html.${SIDEBAR_RECENTS_WAIT_CLASS} nav a[href*="/c/"],
@@ -3621,15 +3622,15 @@
 
       /* User messages: the 2026 revamp exposes data-user-message-bubble="true".
        * Put that exact stable hook first, then retain the old BraveFox/UI fallbacks. */
-      [data-user-message-bubble="true"],
-      .user-message-bubble-color,
-      .bravefox-user-message-surface,
+      [data-user-message-bubble="true"]:not(${DOT_MESSAGE_ROW_SELECTOR} *),
+      .user-message-bubble-color:not(${DOT_MESSAGE_ROW_SELECTOR} *),
+      .bravefox-user-message-surface:not(${DOT_MESSAGE_ROW_SELECTOR} *),
       :is(
         [data-message-author-role="user"],
         [data-role="user"],
         [data-message-author="user"],
         section[data-turn="user"]
-      ):not(:has(.user-message-bubble-color)) .whitespace-pre-wrap {
+      ):not(:has(.user-message-bubble-color)) .whitespace-pre-wrap:not(${DOT_MESSAGE_ROW_SELECTOR} *) {
         background: var(--bravefox-user-bubble, #cce4ff) !important;
         border-radius: 16px !important;
         border: 1px solid var(--bravefox-user-border, #a0b8c8) !important;
@@ -3657,15 +3658,15 @@
         overflow: visible !important;
       }
 
-      [data-markdown-text-style="assistant-message"],
+      [data-markdown-text-style="assistant-message"]:not(${DOT_MESSAGE_ROW_SELECTOR} *),
       :is(
         [data-message-author-role="assistant"],
         [data-role="assistant"],
         [data-message-author="assistant"],
         section[data-turn="assistant"],
         article[data-turn="assistant"]
-      ) :is(.markdown, .prose, [class*="markdown"], [data-message-content]),
-      .bravefox-assistant-message-surface {
+      ) :is(.markdown, .prose, [class*="markdown"], [data-message-content]):not(${DOT_MESSAGE_ROW_SELECTOR} *),
+      .bravefox-assistant-message-surface:not(${DOT_MESSAGE_ROW_SELECTOR} *) {
         background: var(--bravefox-assistant-bubble, #e9eaea) !important;
         border: 1px solid var(--bravefox-assistant-border, #cfcfcf) !important;
         border-radius: 16px !important;
@@ -3682,6 +3683,21 @@
         box-shadow: none !important;
         padding: 0 !important;
         margin-top: 4px !important;
+      }
+
+      /* Dot owns the bubble's width, padding, alignment and wrapping.
+       * Its label is a separate, unmeasured sibling above the native surface. */
+      [${DOT_MESSAGE_HEADER_ATTR}] {
+        display: block;
+        margin-block-end: 2px;
+        font-size: 0.75rem;
+        line-height: 1.3;
+        font-weight: 600;
+        text-align: start;
+        color: inherit;
+      }
+      [${DOT_MESSAGE_HEADER_ATTR}="user"] {
+        text-align: end;
       }
 
       /* Persistent per-message sender/time heading. This is a BraveFox-owned sibling
@@ -3861,6 +3877,122 @@
     } catch {
       return String(value || location.href);
     }
+  }
+
+  // DOT has no settings route. Only a consumed background grant can open one editor.
+  function installDotInstructionsGate() {
+    if (TEMP_DISABLE_ALL_PASSWORD_PROMPTS) return;
+    const hash = '#bravefox-dot-instructions';
+    const button = 'button[id$="-customize-instructions"]';
+    const help = 'a[href*="/articles/20001529"]';
+    const field = 'textarea[aria-label="Mukautetut ohjeet" i], textarea[aria-label="Custom instructions" i]';
+    const modal = 'div:has(> div > label > textarea):has(> div > p ' + help + ')';
+    const dialog = ':is([role="dialog"],dialog):has(' + help + '):has(textarea)';
+    const labeled = 'div:has(> div > h2):has(> div > label > :is(' + field + ')):has(> div > div > button)';
+    const selector = modal + ',' + dialog + ',' + labeled;
+    const style = document.createElement('style');
+    style.textContent = selector + '{visibility:hidden!important;pointer-events:none!important}';
+    let pending = location.hash === hash;
+    let until = 0;
+    let editor = null;
+    let approvedUrl = '';
+    let timer;
+    function lock() {
+      clearTimeout(timer);
+      until = 0;
+      editor = null;
+      approvedUrl = '';
+      if (!style.isConnected) (document.head || document.documentElement)?.appendChild(style);
+    }
+    function request() {
+      if (pending || authRedirectRequested) return;
+      const target = new URL(location.href);
+      target.hash = hash;
+      void beginNativePasswordFlow({
+        routeKey: 'dot-instructions',
+        title: PERSONALIZATION_INSTRUCTIONS_PROMPT,
+        returnUrl: target.href
+      });
+    }
+    function allowed() {
+      if (approvedUrl === location.href && (editor?.isConnected || Date.now() < until)) return true;
+      lock();
+      return false;
+    }
+    function check() {
+      const root = document.querySelector(selector);
+      if (!root || root.closest('[hidden],[data-state="closed"]')) {
+        if (editor) lock();
+        return;
+      }
+      if (!allowed()) return request();
+      editor = root;
+      until = 0;
+      clearTimeout(timer);
+      style.remove();
+    }
+    function intercept(event) {
+      if (!(event.target instanceof Element)) return;
+      const trigger = event.target.closest(button);
+      if (!trigger && !editor && !event.target.closest('button,textarea,form')) return;
+      if (!trigger && !event.target.closest(selector)) return;
+      if (event.type === 'keydown' && trigger && !['Enter', ' '].includes(event.key)) return;
+      if (allowed()) return;
+      event.stopImmediatePropagation();
+      if (event.cancelable) event.preventDefault();
+      request();
+    }
+    for (const type of ['click', 'keydown', 'beforeinput', 'submit']) {
+      window.addEventListener(type, intercept, true);
+    }
+    lock();
+    const observer = new MutationObserver(records => {
+      if (editor && (!editor.isConnected || editor.closest('[hidden],[data-state="closed"]'))) {
+        lock();
+        return;
+      }
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (node.nodeType === 1 && (node.matches('textarea,' + help) || (node.childElementCount && node.querySelector('textarea,' + help)))) {
+            check();
+            return;
+          }
+        }
+        if (record.type === 'attributes' && record.target.matches(help + ',' + field + ',[data-state="open"][role="dialog"]')) {
+          check();
+          return;
+        }
+      }
+    });
+    observer.observe(document, { subtree: true, childList: true, attributeFilter: ['href', 'aria-label', 'data-state', 'hidden'] });
+    window.addEventListener('pagehide', lock, true);
+    if (!pending) {
+      check();
+      return;
+    }
+    const clean = new URL(location.href);
+    clean.hash = '';
+    void (async () => {
+      const grant = await consumeNativePasswordGrantWithRetry();
+      await clearAuthLoopGuard();
+      pending = false;
+      if (location.href !== clean.href + hash) return;
+      history.replaceState(null, '', clean.href);
+      if (grant?.routeKey !== 'dot-instructions') return;
+      approvedUrl = location.href;
+      until = Date.now() + 60000;
+      timer = setTimeout(lock, 60000);
+      check();
+      // A collapsed mobile sidebar may not mount the button until opened manually.
+      for (let attempt = 0; attempt < 40 && !editor && allowed(); attempt++) {
+        const trigger = document.querySelector(button + ':enabled');
+        if (trigger && trigger.getClientRects().length) {
+          trigger.click();
+          break;
+        }
+        await waitFor(150);
+      }
+    })();
   }
 
   function makeInstructionsAuthBridgeUrl(value = location.href) {
@@ -10560,8 +10692,22 @@
     }
   }
 
+  // Dot renders Markdown in the assistant style for both sides. Use the
+  // native message row, not markup styling or BraveFox's previous annotations.
+  function getDotMessageRow(node) {
+    return node instanceof Element ? node.closest(DOT_MESSAGE_ROW_SELECTOR) : null;
+  }
+
+  function getConversationSurfaceRole(surface, fallback = '') {
+    const row = getDotMessageRow(surface);
+    if (!row) return fallback;
+    return row.classList.contains('self') ? 'user' : 'assistant';
+  }
+
   function getConversationRole(node) {
     if (!(node instanceof Element)) return '';
+    const dotRole = getConversationSurfaceRole(node);
+    if (dotRole) return dotRole;
 
     for (const attribute of [
       'data-message-author-role',
@@ -10716,6 +10862,10 @@
   function paintExactRevampConversationSurfaces(scope = document) {
     const paint = (surface, role) => {
       if (!(surface instanceof HTMLElement)) return;
+      if (getDotMessageRow(surface)) {
+        applyConversationMessageMetadata(surface, role, surface);
+        return;
+      }
 
       if (role === 'user') {
         surface.classList.add('bravefox-user-message-surface');
@@ -10758,6 +10908,7 @@
     for (const opposite of candidate.querySelectorAll(oppositeSelector)) {
       if (!(opposite instanceof Element)) continue;
       if (surface instanceof Element && opposite === surface) continue;
+      if (getConversationSurfaceRole(opposite) === role) continue;
       return true;
     }
     return false;
@@ -10767,6 +10918,8 @@
     if (!(roleNode instanceof Element)) return null;
 
     const start = surface instanceof Element ? surface : roleNode;
+    const dotRow = getDotMessageRow(start);
+    if (dotRow) return start.closest('.message-text') || dotRow;
     const stableSelector = [
       '[data-testid^="conversation-turn-"]',
       '[data-content-search-unit-key]',
@@ -11485,6 +11638,7 @@
 
     for (let index = previousAssistantSurfaces.length - 1; index >= 0; index -= 1) {
       const previousSurface = previousAssistantSurfaces[index];
+      if (getDotMessageRow(previousSurface)) continue;
       const previousRoot = getConversationTurnRoot(previousSurface, previousSurface, 'assistant');
       if (!(previousRoot instanceof Element)) continue;
 
@@ -11593,7 +11747,7 @@
       const surfaces = document.querySelectorAll(
         '[data-markdown-text-style="assistant-message"], .bravefox-assistant-message-surface'
       );
-      const surface = surfaces[surfaces.length - 1];
+      const surface = Array.from(surfaces).reverse().find(candidate => !getDotMessageRow(candidate));
       if (surface instanceof HTMLElement && surface !== conversationPreviousAssistantSurfaceAtSend) {
         const turn = getConversationTurnRoot(surface, surface, 'assistant');
         if (turn instanceof Element && isSurfaceInLatestConversationTurn(turn, 'assistant', surface)) {
@@ -11777,6 +11931,13 @@
   function getConversationAssistantDetailLabel(turnRoot, surface) {
     if (!CHATGPT_MESSAGE_METADATA_CUSTOMIZATION.showAssistantModel) return '';
 
+    const dotRow = getDotMessageRow(surface);
+    if (dotRow) {
+      // Only a native per-message model slug can name a Dot reply's model.
+      // The regular composer selection or the last chat's model isn't proof.
+      return formatConversationModelLabel(readConversationModelSlugFromDom(dotRow, surface));
+    }
+
     let modelSlug = String(turnRoot?.getAttribute?.(MESSAGE_MODEL_ATTR) || '').trim();
     if (!modelSlug) modelSlug = readConversationModelSlugFromDom(turnRoot, surface);
 
@@ -11884,7 +12045,11 @@
     }
 
     if (role === 'assistant') {
-      const base = String(CHATGPT_MESSAGE_METADATA_CUSTOMIZATION.assistantLabel || '').trim();
+      const dotRow = getDotMessageRow(surface);
+      const nativeDotName = String(dotRow?.getAttribute('data-dot-quote-author') || '').trim();
+      const base = dotRow
+        ? (nativeDotName && nativeDotName.toLowerCase() !== 'dot' ? nativeDotName : 'Dot')
+        : String(CHATGPT_MESSAGE_METADATA_CUSTOMIZATION.assistantLabel || '').trim();
       if (!base) return '';
       const details = getConversationAssistantDetailLabel(turnRoot, surface);
       // Plain Instant/unknown-effort families read "ChatGPT 5.6"; Thinking
@@ -12722,7 +12887,7 @@
     const allSurfaces = Array.from(document.querySelectorAll(
       '[data-user-message-bubble="true"], .bravefox-user-message-surface, ' +
       '[data-markdown-text-style="assistant-message"], .bravefox-assistant-message-surface'
-    )).filter(node => node instanceof HTMLElement);
+    )).filter(node => node instanceof HTMLElement && !getDotMessageRow(node));
     const candidates = allSurfaces.slice(-16).map((surface, tailIndex) => ({
       role: surface.matches('[data-user-message-bubble="true"], .bravefox-user-message-surface') ? 'user' : 'assistant',
       surface,
@@ -16075,7 +16240,7 @@
     const seenGroups = new Set();
 
     for (const candidateSurface of document.querySelectorAll(selector)) {
-      if (!(candidateSurface instanceof Element)) continue;
+      if (!(candidateSurface instanceof Element) || getDotMessageRow(candidateSurface)) continue;
       const candidateRoot = getConversationTurnRoot(candidateSurface, candidateSurface, role);
       if (!(candidateRoot instanceof Element)) continue;
       const groupKey = getConversationLogicalTurnGroupKey(candidateRoot, candidateSurface, role);
@@ -16089,7 +16254,7 @@
   }
 
   function applyConversationMessageMetadataRecord(turnRoot, role, record, surface, source = 'api') {
-    if (!(turnRoot instanceof Element) || !record) return false;
+    if (!(turnRoot instanceof Element) || !record || getDotMessageRow(surface || turnRoot)) return false;
     let changed = false;
 
     const exactSurfaceMatch =
@@ -16211,13 +16376,16 @@
 
   function collectConversationSurfacesInTurn(turnRoot, role) {
     if (!(turnRoot instanceof Element)) return [];
+    const userSelector = '[data-user-message-bubble="true"], .bravefox-user-message-surface';
+    const assistantSelector = '[data-markdown-text-style="assistant-message"], .bravefox-assistant-message-surface';
     const selector = role === 'user'
-      ? '[data-user-message-bubble="true"], .bravefox-user-message-surface'
-      : '[data-markdown-text-style="assistant-message"], .bravefox-assistant-message-surface';
+      ? (getDotMessageRow(turnRoot) ? `${userSelector}, ${assistantSelector}` : userSelector)
+      : assistantSelector;
     const result = [];
     const seen = new Set();
     const add = surface => {
       if (!(surface instanceof HTMLElement) || seen.has(surface)) return;
+      if (getConversationSurfaceRole(surface, role) !== role) return;
       seen.add(surface);
       result.push(surface);
     };
@@ -16351,7 +16519,6 @@
     for (const old of turnRoot.querySelectorAll(`[${MESSAGE_META_ATTR}="true"][${MESSAGE_META_ROLE_ATTR}="${role}"]`)) {
       if (old.nextElementSibling !== liveSurface) old.remove();
     }
-
     const senderLabel = getConfiguredConversationSenderLabel(role, turnRoot, liveSurface);
     if (!senderLabel) return null;
 
@@ -16666,7 +16833,9 @@
     const selector = role === 'user'
       ? '[data-user-message-bubble="true"], .bravefox-user-message-surface'
       : '[data-markdown-text-style="assistant-message"], .bravefox-assistant-message-surface';
-    const surfaces = Array.from(document.querySelectorAll(selector)).filter(element => element instanceof HTMLElement);
+    const surfaces = Array.from(document.querySelectorAll(selector)).filter(element =>
+      element instanceof HTMLElement && !getDotMessageRow(element)
+    );
     const latestSurface = surfaces[surfaces.length - 1];
     if (!(latestSurface instanceof Element)) return false;
     if (latestSurface === surface || latestSurface.contains(surface) || surface.contains(latestSurface)) return true;
@@ -16743,13 +16912,59 @@
     }
   }
 
+  function updateDotMessageHeader(dotRow, role, turnRoot, surface) {
+    // All the rich-text nodes in one Dot message share the same body. Do not
+    // attach headers to either the outer Markdown wrapper or its fitted copy.
+    const host = surface.closest('.message-body');
+    if (!(host instanceof HTMLElement)) return;
+    const bubble = host.querySelector(':scope > .message-surface');
+    if (!(bubble instanceof HTMLElement)) return;
+
+    const nativeTime = dotRow.querySelector('time[data-message-timestamp][datetime]') ||
+      dotRow.querySelector('time[datetime]');
+    const timestamp = nativeTime
+      ? formatNativeMessageTimestamp(nativeTime.textContent) ||
+        getMessageTimestampFromDate(nativeTime.getAttribute('datetime'))
+      : '';
+    const label = getConfiguredConversationSenderLabel(role, turnRoot, surface);
+    if (!label) return;
+    const separator = String(CHATGPT_MESSAGE_METADATA_CUSTOMIZATION.separator ?? ' - ');
+    const text = timestamp ? `${label}${separator}${timestamp}` : label;
+
+    let header = host.querySelector(`:scope > [${DOT_MESSAGE_HEADER_ATTR}]`);
+    if (!(header instanceof HTMLElement)) {
+      header = document.createElement('div');
+      header.setAttribute('data-markdown-copy', 'exclude');
+      header.setAttribute(DOT_MESSAGE_HEADER_ATTR, role);
+      header.textContent = text;
+      host.insertBefore(header, bubble);
+    } else {
+      if (header.getAttribute(DOT_MESSAGE_HEADER_ATTR) !== role) header.setAttribute(DOT_MESSAGE_HEADER_ATTR, role);
+      if (header.textContent !== text) header.textContent = text;
+    }
+  }
+
   function applyConversationMessageMetadata(roleNode, role, surface) {
     if (!CHATGPT_MESSAGE_METADATA_CUSTOMIZATION.enabled) return;
     syncConversationSelectionState();
     if (!(roleNode instanceof Element) || !(surface instanceof Element)) return;
 
+    const dotRow = getDotMessageRow(surface);
+    role = getConversationSurfaceRole(surface, role);
     const turnRoot = getConversationTurnRoot(roleNode, surface, role);
     if (!(turnRoot instanceof Element)) return;
+
+    if (dotRow) {
+      // Clean up guessed labels left by earlier passes. Dot's own message time
+      // is on the outer row. Do not query or borrow regular ChatGPT metadata.
+      for (const attribute of [MESSAGE_MODEL_ATTR, MESSAGE_MODEL_SOURCE_ATTR,
+        MESSAGE_REASONING_ATTR, MESSAGE_REASONING_SOURCE_ATTR]) {
+        turnRoot.removeAttribute(attribute);
+      }
+      updateDotMessageHeader(dotRow, role, turnRoot, surface);
+      scheduleConversationMetadataRetries(roleNode, role, surface);
+      return;
+    }
 
     // Exact message-id metadata restored from another tab/local cache is safe to use
     // immediately and avoids the large-conversation API latency seen on window switches.
@@ -17157,6 +17372,10 @@
       const role = getConversationRole(roleNode);
       const surface = getConversationMessageSurface(roleNode, role);
       if (!(surface instanceof Element)) continue;
+      if (getDotMessageRow(surface)) {
+        applyConversationMessageMetadata(roleNode, role, surface);
+        continue;
+      }
 
       if (role === 'user') {
         surface.classList.add('bravefox-user-message-surface');
