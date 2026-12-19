@@ -2088,6 +2088,30 @@
     return;
   }
 
+  // Quote comments share ProseMirror with chat. Keep the native attachment intact.
+  const quoteEditor = '.popcorn-paged-annotation-editor-frame [data-selected-text-annotation-editor="true"]';
+  function focusQuotedThread(editor) {
+    const forms = document.querySelectorAll('form[data-chatgpt-composer][data-composer-placement="thread"]');
+    const inputs = Array.from(forms, form => form.querySelector('[data-composer-input] [data-composer-markdown][contenteditable="true"]'))
+      .filter(input => input && !input.closest('[inert], [aria-hidden="true"]') && input.getClientRects().length);
+    const attached = inputs.filter(input => input.closest('form').querySelector('[data-annotation-attachment="true"]'));
+    const input = attached.length === 1 ? attached[0] : inputs.length === 1 ? inputs[0] : null;
+    if (!input || input === document.activeElement) return;
+    if (!editor.contains(document.activeElement) && document.activeElement?.closest('input, textarea, [contenteditable="true"], [role="dialog"]')) return;
+    input.focus({ preventScroll: true });
+  }
+
+  // Handle native autofocus and also mounts where the comment never receives focus.
+  document.addEventListener('focusin', event => {
+    const editor = event.target.closest?.(quoteEditor);
+    if (editor) queueMicrotask(() => focusQuotedThread(editor));
+  }, true);
+  document.addEventListener('animationstart', event => {
+    if (event.animationName === 'bfQuoteMounted' && event.target.matches(quoteEditor)) {
+      focusQuotedThread(event.target);
+    }
+  }, true);
+
   // Pre-arm protected pages at document_start. On direct protected settings/directory loads,
   // ChatGPT never gets a paint before BraveFox either consumes a one-time unlock grant
   // or redirects the tab to the extension's native password page.
@@ -2723,6 +2747,21 @@
         pointer-events: none !important;
       }
 
+      /* Keep the floating comment invisible from first paint, even before autofocus. */
+      @keyframes bfQuoteMounted { from { opacity: 0; } to { opacity: 0; } }
+      .popcorn-paged-annotation-editor-frame:has([data-selected-text-annotation-editor="true"]) {
+        opacity: 0 !important;
+        transition: none !important;
+        pointer-events: none !important;
+      }
+      .popcorn-paged-annotation-editor-frame [data-selected-text-annotation-editor="true"] {
+        animation: bfQuoteMounted 1ms !important;
+        pointer-events: none !important;
+      }
+      .popcorn-paged-annotation-editor-frame [data-selected-text-annotation-editor="true"] * {
+        pointer-events: none !important;
+      }
+
       /* The temporary 'Sanele' microphone is a separate dictation action.
        * Its route-independent CSS gate is installed at document_start, so
        * neither the loading placeholder nor the hydrated button can flash. */
@@ -2763,6 +2802,16 @@
       [data-bf-legacy-popup], [${HIDDEN_MODEL_ATTR}] { display: none !important; }
       [data-bf-older-models] { display: none !important; }
       [data-bf-six-hidden] { display: none !important; }
+      [data-bf-default-divider] { position: relative; margin-bottom: 20px !important; }
+      [data-bf-default-divider]::after {
+        content: "";
+        position: absolute;
+        inset-inline: var(--app-menu-separator-inset, 6px);
+        bottom: -10px;
+        height: 1px;
+        background: var(--border-default, color-mix(in srgb, currentColor 15%, transparent));
+        pointer-events: none;
+      }
       button[data-bf-quick-model="GPT-6"] { display: flex !important; align-items: center; text-align: left !important; justify-content: flex-start !important; }
       button[data-bf-quick-model] { width: 100%; text-align: start; justify-content: flex-start; cursor: pointer; }
       button[data-bf-quick-model]:is(:hover, :focus-visible) { background-color: var(--sidebar-surface-secondary, rgba(128,128,128,.22)) !important; }
@@ -5805,8 +5854,29 @@
     const picker = astra || sol || native || /^(?:valitse malli|select (?:a )?model|choose (?:a )?model)/.test(normalizeText(menu.textContent));
     for (const row of rows) captureGpt56NativeSelect(row);
     syncStandaloneGpt56PreservationEntry(menu, rows, title, picker);
+    if (astra && sol && astra.parentElement === sol.parentElement &&
+        (sol.compareDocumentPosition(astra) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+      sol.before(astra);
+    }
+    const preserved = Array.from(menu.querySelectorAll('[data-bf-gpt56-preserved-row="true"]'))
+      .find(el => el.closest(modelPopup) === menu);
+    const lastModel = sol || astra || native;
+    if (preserved && lastModel && (preserved.compareDocumentPosition(lastModel) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+      lastModel.after(preserved);
+    }
     for (const row of rows) {
-      row.toggleAttribute('data-bf-six-hidden', !!picker && (row === astra || (astra && row === native) || /^(?:default|oletus)$/.test(title(row))));
+      row.toggleAttribute('data-bf-six-hidden', !!astra && row === native);
+    }
+    const defaultRow = rows.find(row => /^(?:default|oletus)$/.test(title(row)));
+    const firstModel = astra || sol || native;
+    if (defaultRow && firstModel) {
+      if (defaultRow.parentElement === firstModel.parentElement &&
+          (firstModel.compareDocumentPosition(defaultRow) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+        firstModel.before(defaultRow);
+      }
+      const next = defaultRow.nextElementSibling;
+      const nativeDivider = next?.matches('hr, [role="separator"], [class*="--app-menu-separator"], .h-px, :has(> .h-px)');
+      defaultRow.toggleAttribute('data-bf-default-divider', !nativeDivider);
     }
     let button = Array.from(menu.querySelectorAll('[data-bf-quick-model="GPT-6"]')).find(el => el.closest(modelPopup) === menu);
     if (!picker || (!astra && (native || !older))) {
@@ -5844,10 +5914,10 @@
         else routeToGptSix();
       });
     }
-    if (sol) {
-      if (sol.nextSibling !== button) sol.after(button);
+    if (sol || astra) {
+      if (lastModel.nextSibling !== button) lastModel.after(button);
     } else {
-      const anchor = astra || quickRows.get(older) || older;
+      const anchor = quickRows.get(older) || older;
       if (button.nextSibling !== anchor) anchor.before(button);
     }
   }
