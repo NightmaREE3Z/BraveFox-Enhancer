@@ -3827,6 +3827,7 @@ const WRESTLING_CACHE_TIME_KEY = 'wrestling_women_urls_time';
 const WRESTLING_CACHE_LIFETIME_MS = 12 * 60 * 60 * 1000; // 12 hours
 
 const wrestlingManualBans = [
+    '/wrestlers/jaida-parker', '/wrestlers/alexa-bliss',
 	'/wrestlers/lainey-reid', '/wrestlers/kellyanne', '/wrestlers/kellyanne-english', '/wrestlers/asya',
 	'/wrestlers/nikita-naridian', '/wrestlers/riho', '/wrestlers/thekla', '/wrestlers/dani-sekelsky', 
 	'/wrestlers/kelly-kelly', '/roster/wwe2k26/alundra-blayze', '/wrestlers/roxxi', '/wrestlers/cora-jade', 
@@ -3844,6 +3845,77 @@ const wrestlingDoNotBroadcast = [
     '/wrestlers/melina', '/wrestlers/melina-perez', '/wrestlers/aj-lee', '/wrestlers/chyna',
     '/wrestlers/aj', '/wrestlers/becky-lynch', '/wrestlers/becky', '/wrestlers/katarina'
 ];
+
+function extractWomenProfiles(html) {
+    const found = new Set();
+    const clean = html.replace(/<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
+    const collect = part => {
+        for (const match of part.matchAll(/<a\b[^>]*?\shref\s*=\s*["'](?:https?:\/\/(?:www\.)?thesmackdownhotel\.com)?(\/wrestlers\/[\w%-]+)\/?(?:[?#][^"']*)?["']/gi)) {
+            found.add(match[1].toLowerCase());
+        }
+    };
+    const headings = [...clean.matchAll(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi)];
+    for (const [i, h] of headings.entries()) {
+        if (!/^women(?:\s*\(\d+\))?$/i.test(h[2].replace(/<[^>]*>/g, '').trim())) continue;
+        collect(clean.slice(h.index + h[0].length, headings[i + 1]?.index).split(/<footer\b|<aside\b|id=["']ja-sidebar/i)[0]);
+    }
+    const stack = [];
+    let start = -1, depth = 0;
+    for (const tag of clean.matchAll(/<\/?(?:div|section|article|li|a|tr)\b[^>]*>/gi)) {
+        const name = tag[0].match(/^<\/?(\w+)/)[1].toLowerCase();
+        if (tag[0][1] === '/') {
+            const index = stack.lastIndexOf(name);
+            if (index < 0) continue;
+            stack.length = index;
+            if (start >= 0 && index < depth) {
+                collect(clean.slice(start, tag.index));
+                start = -1;
+            }
+        } else {
+            stack.push(name);
+            if (start < 0 && /\sid=["'](?:rlta-panel-women|rlta-women|roster-women)["']|\sclass=["'][^"']*\bgender-female\b/i.test(tag[0])) {
+                start = tag.index;
+                depth = stack.length;
+                if (stack.at(-2) === 'a') collect(clean.slice(clean.lastIndexOf('<a ', tag.index), tag.index));
+            }
+        }
+    }
+    return [...found];
+}
+
+const sdhExcluded = [
+        '/wrestlers/melina', '/wrestlers/melina-perez', '/wrestlers/aj-lee',
+        '/wrestlers/aj', '/wrestlers/becky-lynch', '/wrestlers/becky',
+        '/wrestlers/katarina', 'wrestlers/katarina', 'katarina',
+	'/wrestlers/jojo', 'wrestlers/jojo', 'jojo', 'sydney sweeney',
+	'kristen stewart', '/wrestlers/chyna', 'mandysacs', 'mandy rose',
+	'amanda desanta', 'lucia caminos', 'GTA VI', 'GTA V', 'GTA IV',
+	'gta 6', 'gta 5', 'gta 4', 'grand theft auto',
+    ];
+const rosterApi = typeof browser !== 'undefined' ? browser : chrome;
+let rosterWrites = Promise.resolve();
+function mergeRoster(paths, timestamp) {
+    rosterWrites = rosterWrites.catch(() => {}).then(async () => {
+        const storage = rosterApi.storage.local;
+        const previous = await storage.get(['wrestling_women_urls', 'sdh_profiles']);
+        const list = value => Array.isArray(value) ? value.filter(v => typeof v === 'string') : [];
+        const all = [...new Set([...['F4ke', '/roster/wwe2k26/alundra-blayze', 'Fak3', 'gail kim', 'AI Fake', 'F4k3', 'Mondo monger', 'Mondomonger'], ...list(previous.sdh_profiles), ...list(previous.wrestling_women_urls), ...paths])];
+        const safe = all.filter(path => !sdhExcluded.some(term => path.toLowerCase().includes(term.toLowerCase())));
+        const patch = {};
+        if (timestamp) patch[WRESTLING_CACHE_TIME_KEY] = timestamp;
+        if (JSON.stringify(previous.sdh_profiles) !== JSON.stringify(all)) patch.sdh_profiles = all;
+        if (JSON.stringify(previous.wrestling_women_urls) !== JSON.stringify(safe)) patch.wrestling_women_urls = safe;
+        if (Object.keys(patch).length) await storage.set(patch);
+    });
+    return rosterWrites;
+}
+rosterApi.runtime.onMessage.addListener((message, sender) => {
+    if (message?.type !== 'sdhMergeProfiles' || !/^https?:\/\/(?:www\.)?thesmackdownhotel\.com\//i.test(sender.url || '')) return;
+    if (Array.isArray(message.paths)) {
+        const paths = message.paths.filter(p => typeof p === 'string' && /^\/wrestlers\/[\w%-]+$/i.test(p));
+        void mergeRoster(paths).catch(console.warn);
+    }
+});
 
 async function updateWrestlingRoster() {
     try {
@@ -3906,8 +3978,9 @@ async function updateWrestlingRoster() {
             'https://www.thesmackdownhotel.com/roster/hall-of-fame/#women'
         ];
 
-        let combinedUrls = [...wrestlingManualBans];
-        if (data.wrestling_women_urls) {
+        let matchedPages = 0;
+    let combinedUrls = [...wrestlingManualBans];
+        if (data.v27_chrome_bump && Array.isArray(data.wrestling_women_urls)) {
             combinedUrls = [...combinedUrls, ...data.wrestling_women_urls];
         }
 
@@ -3915,7 +3988,7 @@ async function updateWrestlingRoster() {
             try {
                 const cleanUrl = url.split('#')[0];
                 const response = await fetch(cleanUrl, {
-                    credentials: 'omit', 
+                    signal: AbortSignal.timeout(15000), credentials: 'omit', 
                     headers: {
                         'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8'
                     }
@@ -3924,39 +3997,9 @@ async function updateWrestlingRoster() {
                 if (!response.ok) continue;
                 const html = await response.text();
 
-                // === THE GENDER-TAG SLICER ===
-                const femaleChunks = html.split('gender-female');
-                for (let i = 1; i < femaleChunks.length; i++) {
-                    const chunk = femaleChunks[i];
-                    const isolatedBox = chunk.substring(0, 1500);
-                    
-                    const match = /href="(\/wrestlers\/[^"]+)"/i.exec(isolatedBox);
-                    if (match) {
-                        try {
-                            combinedUrls.push(new URL(match[1], 'https://www.thesmackdownhotel.com').pathname);
-                        } catch(e) {
-                            combinedUrls.push(match[1]);
-                        }
-                    }
-                }
-                
-                // Fallback for Video Game / Specific Roster pages
-                const panelChunks = html.split(/id=["']?(?:rlta-panel-women|rlta-women|roster-women)["']?/i);
-                for (let i = 1; i < panelChunks.length; i++) {
-                    let chunk = panelChunks[i];
-                    let endIdx = chunk.search(/id=["']?(?:rlta|ja-sidebar|<footer)/i);
-                    if (endIdx !== -1) chunk = chunk.substring(0, endIdx);
-                    
-                    const regex = /href="(\/wrestlers\/[^"]+)"/gi;
-                    let match;
-                    while ((match = regex.exec(chunk)) !== null) {
-                        try {
-                            combinedUrls.push(new URL(match[1], 'https://www.thesmackdownhotel.com').pathname);
-                        } catch(e) {
-                            combinedUrls.push(match[1]);
-                        }
-                    }
-                }
+                const entries = extractWomenProfiles(html);
+                if (entries.length) matchedPages++;
+                combinedUrls.push(...entries);
             } catch(e) {}
             
             await new Promise(resolve => {
@@ -3967,27 +4010,8 @@ async function updateWrestlingRoster() {
             });
         }
 
-        combinedUrls = [...new Set(combinedUrls)];
-
-        const safeUrls = combinedUrls.filter(url => {
-            const slug = url.toLowerCase();
-            return !wrestlingDoNotBroadcast.some(blocked => slug.includes(blocked));
-        });
-
-        await new Promise(resolve => {
-            const payload = {
-                'wrestling_women_urls': safeUrls,
-                [WRESTLING_CACHE_TIME_KEY]: now
-            };
-            if (typeof browser !== 'undefined') {
-                localApi.set(payload).then(resolve);
-            } else {
-                localApi.set(payload, resolve);
-            }
-        });
-
-        console.log(`✅ Background wrestling roster update complete: ${safeUrls.length} strictly female names cached.`);
-
+        await mergeRoster(combinedUrls, matchedPages === pagesToFetch.length ? now : 0);
+        console.log('Roster pages parsed:', matchedPages);
     } catch (e) {
         console.error('Wrestling background fetch error:', e);
     }

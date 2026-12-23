@@ -21,10 +21,14 @@ console.log('[Wrestling Filter] chrome.storage.local available inside wrestling.
 );
 
     const CACHE_KEY = 'wrestling_women_urls';
-    const CACHE_TIME_KEY = 'wrestling_women_urls_time';
+    const CACHE_TIME_KEY = 'sdh_verified_fetch_time';
     const CACHE_LIFETIME_MS = 12 * 60 * 60 * 1000; 
 
     const manualBans = [
+        '/wrestlers/aj-lee', '/wrestlers/alicia-taylor', '/wrestlers/arianna-grace', '/wrestlers/asuka',
+        '/wrestlers/b-fab', '/wrestlers/bayley', '/wrestlers/becky-lynch', '/wrestlers/bianca-belair',
+        '/wrestlers/blake-monroe', '/wrestlers/jade-cargill', '/wrestlers/michin',
+        '/wrestlers/jaida-parker', '/wrestlers/alexa-bliss',
         // Manual fallback aliases for names SDH roster/female slicing can miss or cache late.
         '/wrestlers/pj-vasa', '/wrestlers/lainey-reid', '/wrestlers/kellyanne', '/wrestlers/riho',
 	'/wrestlers/kellyanne-english', '/wrestlers/julia', '/wrestlers/nikita-naridian', 'F4ke',  
@@ -53,19 +57,39 @@ console.log('[Wrestling Filter] chrome.storage.local available inside wrestling.
 
     let newlyDiscovered = [];
 
+    const pageCache = (() => {
+        const memory = new Map();
+        return {
+            getItem(key) {
+                if (memory.has(key)) return memory.get(key);
+                try { return localStorage.getItem(key); } catch (_) { return null; }
+            },
+            setItem(key, value) {
+                try { localStorage.setItem(key, value); memory.delete(key); }
+                catch (_) { memory.set(key, value); }
+            },
+            removeItem(key) {
+                try { localStorage.removeItem(key); memory.delete(key); }
+                catch (_) { memory.set(key, null); }
+            }
+        };
+    })();
+
     function broadcastToExtensions(urls) {
         const safeUrls = urls.filter(url => {
             const slug = url.toLowerCase();
             return !doNotBroadcast.some(blocked => slug.includes(blocked));
         });
         
-        if (typeof browser !== 'undefined' && browser.storage && browser.storage.local) {
-            browser.storage.local.set({'wrestling_women_urls': safeUrls}).catch(()=>{});
-        } 
-        else if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-            chrome.storage.local.set({'wrestling_women_urls': safeUrls}, () => {});
-        }
+        if (!api?.runtime?.sendMessage) return;
+        try {
+            const paths = safeUrls.filter(url => !shared.has(url) && /^\/wrestlers\/[\w%-]+$/i.test(url));
+            if (paths.length) api.runtime.sendMessage({ type: 'sdhMergeProfiles', paths })?.catch(() => {});
+        } catch (error) { devLog(String(error)); }
     }
+
+    const api = typeof browser !== 'undefined' ? browser : typeof chrome !== 'undefined' ? chrome : null;
+    const shared = new Set();
 
     function hideUIElements() {
         const style = document.createElement('style');
@@ -80,12 +104,12 @@ console.log('[Wrestling Filter] chrome.storage.local available inside wrestling.
     }
 
     function getCachedWomenUrls() {
-        let urls = [...manualBans];
-        const cached = localStorage.getItem(CACHE_KEY);
+        let urls = [...manualBans, ...shared];
+        const cached = pageCache.getItem(CACHE_KEY);
         if (cached) {
             try {
                 const parsed = JSON.parse(cached);
-                urls = [...new Set([...urls, ...parsed])]; 
+                if (Array.isArray(parsed)) urls = [...new Set([...urls, ...parsed.filter(v => typeof v === 'string' && /^\/(?:wrestlers|roster)\/[\w%/-]+$/i.test(v))])]; 
             } catch (e) {}
         }
         return urls;
@@ -135,7 +159,7 @@ console.log('[Wrestling Filter] chrome.storage.local available inside wrestling.
         });
         
         if (added) {
-            localStorage.setItem(CACHE_KEY, JSON.stringify(updatedUrls));
+            pageCache.setItem(CACHE_KEY, JSON.stringify(updatedUrls));
             broadcastToExtensions(updatedUrls); 
         }
         
@@ -151,9 +175,45 @@ console.log('[Wrestling Filter] chrome.storage.local available inside wrestling.
         return results;
     }
 
-    // --- EXACT MATCH TO BACKGROUND.JS GENDER-TAG SLICER ---
-    async function updateWomenUrls() {
-        const cachedTime = localStorage.getItem(CACHE_TIME_KEY);
+    function extractWomenProfiles(html) {
+        const found = new Set();
+        const clean = html.replace(/<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
+        const collect = part => {
+            for (const match of part.matchAll(/<a\b[^>]*?\shref\s*=\s*["'](?:https?:\/\/(?:www\.)?thesmackdownhotel\.com)?(\/wrestlers\/[\w%-]+)\/?(?:[?#][^"']*)?["']/gi)) {
+                found.add(match[1].toLowerCase());
+            }
+        };
+        const headings = [...clean.matchAll(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi)];
+        for (const [i, h] of headings.entries()) {
+            if (!/^women(?:\s*\(\d+\))?$/i.test(h[2].replace(/<[^>]*>/g, '').trim())) continue;
+            collect(clean.slice(h.index + h[0].length, headings[i + 1]?.index).split(/<footer\b|<aside\b|id=["']ja-sidebar/i)[0]);
+        }
+        const stack = [];
+        let start = -1, depth = 0;
+        for (const tag of clean.matchAll(/<\/?(?:div|section|article|li|a|tr)\b[^>]*>/gi)) {
+            const name = tag[0].match(/^<\/?(\w+)/)[1].toLowerCase();
+            if (tag[0][1] === '/') {
+                const index = stack.lastIndexOf(name);
+                if (index < 0) continue;
+                stack.length = index;
+                if (start >= 0 && index < depth) {
+                    collect(clean.slice(start, tag.index));
+                    start = -1;
+                }
+            } else {
+                stack.push(name);
+                if (start < 0 && /\sid=["'](?:rlta-panel-women|rlta-women|roster-women)["']|\sclass=["'][^"']*\bgender-female\b/i.test(tag[0])) {
+                    start = tag.index;
+                    depth = stack.length;
+                    if (stack.at(-2) === 'a') collect(clean.slice(clean.lastIndexOf('<a ', tag.index), tag.index));
+                }
+            }
+        }
+        return [...found];
+    }
+
+    async function updateWomenUrls(force) {
+        const cachedTime = pageCache.getItem(CACHE_TIME_KEY);
         const now = Date.now();
 
         const currentCache = getCachedWomenUrls();
@@ -163,7 +223,7 @@ console.log('[Wrestling Filter] chrome.storage.local available inside wrestling.
             return currentCache;
         }
 
-        if (isAndroid) return currentCache; 
+        if (isAndroid && shared.size && !cachedTime && !force) return currentCache; 
 
         devLog('Fetching massive Roster pages using strict Gender-Tag Slicer...');
         const pagesToFetch = [
@@ -188,6 +248,7 @@ console.log('[Wrestling Filter] chrome.storage.local available inside wrestling.
         ];
 
         let combinedUrls = [...currentCache];
+        let successfulPages = 0;
 
         try {
             const chunks = chunkArray(pagesToFetch, 2);
@@ -195,48 +256,155 @@ console.log('[Wrestling Filter] chrome.storage.local available inside wrestling.
                 const fetchPromises = chunk.map(async (url) => {
                     try {
                         const cleanUrl = url.split('#')[0];
-                        const response = await fetch(cleanUrl);
+                        const response = await fetch(cleanUrl, { signal: AbortSignal.timeout(15000) });
                         if (!response.ok) return;
                         const html = await response.text();
 
-                        const femaleChunks = html.split('gender-female');
-                        for (let i = 1; i < femaleChunks.length; i++) {
-                            const htmlChunk = femaleChunks[i];
-                            const isolatedBox = htmlChunk.substring(0, 1500);
-                            const match = /href="(\/wrestlers\/[^"]+)"/i.exec(isolatedBox);
-                            if (match) {
-                                try { combinedUrls.push(new URL(match[1], 'https://www.thesmackdownhotel.com').pathname); } 
-                                catch(e) { combinedUrls.push(match[1]); }
-                            }
-                        }
-
-                        const panelChunks = html.split(/id=["']?(?:rlta-panel-women|rlta-women|roster-women)["']?/i);
-                        for (let i = 1; i < panelChunks.length; i++) {
-                            let pChunk = panelChunks[i];
-                            let endIdx = pChunk.search(/id=["']?(?:rlta|ja-sidebar|<footer)/i);
-                            if (endIdx !== -1) pChunk = pChunk.substring(0, endIdx);
-                            const regex = /href="(\/wrestlers\/[^"]+)"/gi;
-                            let match;
-                            while ((match = regex.exec(pChunk)) !== null) {
-                                try { combinedUrls.push(new URL(match[1], 'https://www.thesmackdownhotel.com').pathname); } 
-                                catch(e) { combinedUrls.push(match[1]); }
-                            }
+                        const entries = extractWomenProfiles(html);
+                        if (entries.length) {
+                            successfulPages++;
+                            combinedUrls.push(...entries);
                         }
                     } catch(e) {}
                 });
                 await Promise.all(fetchPromises);
             }
 
-            combinedUrls = [...new Set(combinedUrls)]; 
-            if (combinedUrls.length > 0) {
-                localStorage.setItem(CACHE_KEY, JSON.stringify(combinedUrls));
-                localStorage.setItem(CACHE_TIME_KEY, now.toString());
+            combinedUrls = [...new Set([...getCachedWomenUrls(), ...combinedUrls])]; 
+            if (successfulPages > 0) {
+                pageCache.setItem(CACHE_KEY, JSON.stringify(combinedUrls));
+                if (successfulPages === pagesToFetch.length) pageCache.setItem(CACHE_TIME_KEY, now.toString());
+                else pageCache.setItem(CACHE_TIME_KEY, String(now - CACHE_LIFETIME_MS + 300000));
                 broadcastToExtensions(combinedUrls);
             }
             return combinedUrls;
         } catch (error) {
             return getCachedWomenUrls(); 
         }
+    }
+
+    function profilePath(link) {
+        try {
+            const url = new URL(link.getAttribute('href'), window.location.origin);
+            if (!/^(?:www\.)?thesmackdownhotel\.com$/i.test(url.hostname)) return '';
+            return url.pathname.toLowerCase().match(/^\/wrestlers\/[\w%-]+(?=\/|$)/)?.[0] || '';
+        } catch (_) { return ''; }
+    }
+
+    function readRosterSections(root) {
+        const paths = new Set();
+        const remember = link => {
+            const path = profilePath(link);
+            if (path) paths.add(path);
+        };
+        root.querySelectorAll('.gender-female, #rlta-panel-women, #roster-women, #rlta-women, [data-gender="female"]').forEach(section => {
+            const parent = section.closest('a[href]');
+            if (parent) remember(parent);
+            section.querySelectorAll('a[href*="/wrestlers/"]').forEach(remember);
+        });
+        let women = false;
+        root.querySelectorAll('h1,h2,h3,h4,h5,h6,footer,aside,.roster_name,.roster > img:first-child').forEach(node => {
+            if (node.matches('h1,h2,h3,h4,h5,h6,footer,aside')) {
+                women = /^women(?:\s*\(\d+\))?$/i.test(node.textContent.trim());
+            } else if (women) {
+                const link = node.closest('a[href]');
+                if (link) remember(link);
+            }
+        });
+        return [...paths];
+    }
+
+    function entryFor(link) {
+        const row = link.closest('tr.items-row') || link.closest('.item-info, .item-image')?.closest('tr');
+        if (row) return row;
+        const card = link.closest('.item, [data-id="blogPost"]');
+        if (card && !card.querySelector('table, .items-row') && card.querySelectorAll('a[href*="/wrestlers/"]').length === 1) return card;
+        return link;
+    }
+
+    const turnsPage = /^\/roster\/wwe-face-heel-turns-list\/?$/i.test(window.location.pathname);
+    const turnIdentities = [
+        ['tiffany-stratton'], ['marie-malenko', 'kenzie'], ['fallyn-grey', 'veronica-haven'],
+        ['chantel-monroe'], ['sofia-cromwell', 'maxxine-dupri'], ['aoife-valkyrie', 'lyra-valkyria'],
+        ['karmen-petrovic'], ['chelsea-green-laurel-van-ness', 'chelsea-green'],
+        ['bayley-humphrey', 'myka-lockwood'], ['sloane-jacobs'], ['paige'], ['delta', 'zaria']
+    ];
+    let turnGuard;
+    function guardTurnRows() {
+        if (!turnsPage || !document.documentElement || turnGuard?.isConnected) return;
+        turnGuard = document.createElement('style');
+        turnGuard.textContent = 'tr.items-row:not([data-sdh-reviewed]) { display: none !important; }';
+        (document.head || document.documentElement).appendChild(turnGuard);
+    }
+
+    function filterTurnRows(slugs) {
+        guardTurnRows();
+        const key = text => String(text || '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+        const identities = new Set([...slugs, ...turnIdentities.flat()]);
+        const rows = document.querySelectorAll('tr.items-row');
+        for (const row of rows) {
+            const nodes = row.querySelectorAll('.item-image a, .contentheading a, .contentheading, .item-image img, .roster_name');
+            const keys = new Set();
+            for (const node of nodes) {
+                if (node.matches('a')) keys.add(profilePath(node).split('/').pop());
+                if (node.matches('.contentheading, .roster_name, a')) keys.add(key(node.textContent));
+                keys.add(key(node.getAttribute('title')));
+                keys.add(key(node.getAttribute('alt')));
+                if (node.matches('img')) {
+                    for (const attr of ['src', 'data-src', 'data-original']) {
+                        const file = (node.getAttribute(attr) || '').split(/[?#]/)[0].split('/').pop().split('_').pop();
+                        keys.add(key(file.replace(/\.[^.]+$/, '').replace(/-(?:19|20)\d{2}(?:-\d+)?$/, '')));
+                    }
+                }
+            }
+            keys.delete('');
+            if (Array.from(keys).some(value => identities.has(value))) {
+                row.remove();
+                continue;
+            }
+            if (!keys.size && document.readyState === 'loading') continue;
+            if (!keys.size && /^(face|heel|tweener) turn$/i.test(row.querySelector('.article-info .badge')?.textContent.trim() || '') &&
+                row.querySelector('.item-image, .contentheading')) {
+                row.remove();
+                continue;
+            }
+            if (!row.hasAttribute('data-sdh-reviewed')) row.setAttribute('data-sdh-reviewed', '');
+        }
+    }
+
+    function removeRosterEntries(slugs) {
+        const normalize = value => String(value || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+        const match = node => {
+            if (node.matches('a[href]') && slugs.has(profilePath(node).split('/').pop())) return true;
+            if (node.matches('.roster_name, .contentheading') && slugs.has(normalize(node.textContent))) return true;
+            if (slugs.has(normalize(node.getAttribute('title'))) || slugs.has(normalize(node.getAttribute('alt')))) return true;
+            if (!node.matches('img')) return false;
+            const source = node.getAttribute('data-src') || node.getAttribute('src') || '';
+            const filename = source.split(/[?#]/)[0].split('/').pop().split('_').pop().replace(/\.[^.]+$/, '').toLowerCase();
+            return slugs.has(filename) || slugs.has(filename.replace(/-(?:19|20)\d{2}(?:-\d+)?$/, ''));
+        };
+        document.querySelectorAll('tr.items-row, tr .item-image').forEach(element => {
+            const row = element.closest?.('tr') || element;
+            if (row.isConnected === false) return;
+            if (turnsPage && row.matches('tr.items-row')) return;
+            const identity = row.querySelectorAll('.item-image a, .item-image img, .contentheading, .contentheading a, .roster_name, .roster img');
+            if (Array.from(identity).some(match)) {
+                row.remove();
+                return;
+            }
+            if (document.readyState === 'loading' || !row.querySelector?.('.article-info .badge')) return;
+            const hasIdentity = row.querySelector('.item-image img, .roster img, a[href*="/wrestlers/"]') ||
+                                row.querySelector('.contentheading, .roster_name')?.textContent.trim();
+            if (!hasIdentity && row.querySelector('.item-image, .contentheading') &&
+                /^(?:face|heel) turn$/i.test(row.querySelector('.article-info .badge').textContent.trim())) row.remove();
+        });
+        document.querySelectorAll('.roster').forEach(card => {
+            if (card.closest('tr') || card.querySelector('.roster') || card.querySelectorAll('.roster_name').length > 1) return;
+            const link = card.closest('a[href]');
+            if ((link && match(link)) || Array.from(card.querySelectorAll('.roster_name, img:not(.championship):not(.icon-image)')).some(match)) {
+                (link ? entryFor(link) : card).remove();
+            }
+        });
     }
 
     function obliterateBlockedElements(blockedUrls) {
@@ -246,15 +414,15 @@ console.log('[Wrestling Filter] chrome.storage.local available inside wrestling.
         const isFemaleDatabasePage = window.location.href.toLowerCase().includes('attr.ct8.value=female');
 
         if (isFemaleDatabasePage) {
-            const allLinksOnPage = document.querySelectorAll('a[href^="/wrestlers/"]');
+            const allLinksOnPage = document.querySelectorAll('a[href*="/wrestlers/"]');
             allLinksOnPage.forEach(link => {
                 try {
                     const urlPath = new URL(link.getAttribute('href'), window.location.origin).pathname.toLowerCase();
                     if (!blockedUrls.includes(urlPath)) {
                         newlyDiscovered.push(urlPath); 
                     }
-                    // THE FIX: Only target .item! Never delete the .items-row or .roster grid container!
-                    const parentCard = link.closest('.item') || link.closest('[data-id="blogPost"]') || link;
+                    // Only table rows qualify as items-row targets. Preserve grid wrappers.
+                    const parentCard = entryFor(link);
                     if (parentCard.isConnected) {
                         learnAliases(parentCard); 
                         parentCard.remove();
@@ -274,26 +442,21 @@ console.log('[Wrestling Filter] chrome.storage.local available inside wrestling.
             return { slug: slug, name: slug.replace(/-/g, ' ') };
         });
 
-        const rosterLinks = document.querySelectorAll('a[href^="/wrestlers/"], a[href*="/roster/"]');
+        const slugs = new Set(bannedProfiles.map(profile => profile.slug));
+        if (turnsPage) filterTurnRows(slugs);
+        removeRosterEntries(slugs);
+        const names = bannedProfiles.filter(profile => profile.name.length > 3).map(profile => profile.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+        const namePattern = names.length ? new RegExp('\\b(?:' + names.join('|') + ')\\b', 'i') : null;
+        const rosterLinks = document.querySelectorAll('a[href*="/wrestlers/"], a[href*="/roster/"]');
         rosterLinks.forEach(link => {
+            if (turnsPage && link.closest('tr.items-row')) return;
             try {
                 const urlPath = new URL(link.getAttribute('href'), window.location.origin).pathname.toLowerCase();
-                let shouldRemove = false;
-
-                if (blockedUrls.includes(urlPath)) {
-                    shouldRemove = true;
-                } else {
-                    for (let i = 0; i < bannedProfiles.length; i++) {
-                        if (urlPath.includes('/' + bannedProfiles[i].slug)) {
-                            shouldRemove = true;
-                            break;
-                        }
-                    }
-                }
+                const shouldRemove = urlPath.split('/').some(part => slugs.has(part));
 
                 if (shouldRemove) {
-                    // THE FIX: Strict targeting of .item wrapper to save the grid!
-                    const parentCard = link.closest('.item') || link.closest('[data-id="blogPost"]') || link;
+                    // Prefer the individual table entry over a surrounding article.
+                    const parentCard = entryFor(link);
                     if (parentCard && parentCard.isConnected) {
                         learnAliases(parentCard);
                         parentCard.remove();
@@ -306,29 +469,24 @@ console.log('[Wrestling Filter] chrome.storage.local available inside wrestling.
         // THE FIX: Swapped .roster and .items-row for .item so we only scan/delete specific cards, not massive grids!
         const searchItems = document.querySelectorAll('.item, tr.title-reign, [data-id="blogPost"], .item-info, h2.contentheading, p.result__description, .roster_name, img, .page-header, dl.article-info');
         searchItems.forEach(item => {
-            if (!item.isConnected) return;
+            if (turnsPage && item.closest('tr.items-row')) return;
+            if (!item.isConnected || item.querySelector('tr.items-row') || item.querySelectorAll('a[href*="/wrestlers/"]').length > 1) return;
 
             const textContent = item.textContent.toLowerCase();
             const rawHtml = item.outerHTML.toLowerCase(); 
             
-            let shouldRemove = false;
-
-            for (let i = 0; i < bannedProfiles.length; i++) {
-                const profile = bannedProfiles[i];
-                if (profile.name.length > 3) {
-                    const nameRegex = new RegExp('\\b' + profile.name.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&') + '\\b', 'i');
-                    if (nameRegex.test(textContent) || rawHtml.includes('/' + profile.slug + '"') || rawHtml.includes('/' + profile.slug + '/')) {
-                        shouldRemove = true;
-                        break;
-                    }
-                }
-            }
+            const shouldRemove = namePattern?.test(textContent) ||
+                Array.from(rawHtml.matchAll(/\/([\w%-]{4,})(?=["/])/g)).some(match => slugs.has(match[1]));
 
             if (shouldRemove) {
+                if (item.closest('tr.items-row') && item.matches('.item-info')) {
+                    const heading = item.querySelector('.contentheading');
+                    if (heading && !namePattern?.test(heading.textContent)) return;
+                }
                 learnAliases(item);
 
                 // THE FIX: Safe deletion targeting.
-                const parentCard = item.closest('.item') || 
+                const parentCard = item.closest('tr.items-row') || item.closest('a[href*="/wrestlers/"]') || item.closest('.roster') || item.closest('.item') || 
                                    item.closest('[data-id="blogPost"]') || 
                                    item.closest('tr.title-reign') || 
                                    (item.matches('.page-header, dl.article-info') ? item : null) ||
@@ -345,86 +503,101 @@ console.log('[Wrestling Filter] chrome.storage.local available inside wrestling.
     }
 
     async function initFilter() {
-        hideUIElements();
-
-        // THE MANUAL REFRESH COMMAND
-        if (window.location.search.includes('force_refresh=true')) {
-             localStorage.removeItem(CACHE_TIME_KEY); 
-             localStorage.removeItem(CACHE_KEY); 
-             if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-                 chrome.storage.local.remove(['wrestling_women_urls_time', 'wrestling_women_urls']);
-             }
-             devLog('🚨 MANUAL FORCE REFRESH TRIGGERED! All caches wiped.');
-             window.history.replaceState({}, document.title, window.location.pathname);
+        let redirected = false;
+        let scheduled = false;
+        function scan() {
+            scheduled = false;
+            if (redirected) return;
+            const path = window.location.pathname.toLowerCase().replace(/\/+$/, '');
+            let profiles = getCachedWomenUrls();
+            if (/^\/roster(?:\/|$)/.test(path)) {
+                const known = new Set(profiles);
+                for (const candidate of readRosterSections(document)) {
+                    if (!known.has(candidate)) newlyDiscovered.push(candidate);
+                }
+                if (newlyDiscovered.length) profiles = flushDiscoveredAliases(profiles);
+            }
+            const profilePage = !turnsPage && /^\/(?:wrestlers|roster)\/.+/.test(path);
+            const heading = document.querySelector('.page-header h1, main h1, h1.contentheading');
+            const normalize = value => value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+            const name = heading && normalize(heading.textContent.split(/[|:]/)[0]);
+            const info = document.querySelector('dl.article-info');
+            const aliases = (info?.textContent.match(/known as:\s*([^\n\r]+)/i)?.[1] || '').split(',').map(normalize);
+            if (profilePage && profiles.some(value => {
+                const key = value.toLowerCase().replace(/\/+$/, '');
+                if (path === key || path.startsWith(key + '/')) return true;
+                const slug = normalize(key.split('/').pop());
+                return slug.length > 3 && (name === slug || aliases.includes(slug));
+            })) {
+                if (info) {
+                    learnAliases(info);
+                    flushDiscoveredAliases(profiles);
+                }
+                redirected = true;
+                window.location.replace('https://www.thesmackdownhotel.com/');
+                return;
+            }
+            if (document.documentElement) obliterateBlockedElements(profiles);
         }
 
-        // BUMP TO V27: PURGE JOHN CENA AND THE MEN FROM THE CACHE!
-        if (!localStorage.getItem('wrestling_cache_v27')) {
-             localStorage.removeItem(CACHE_TIME_KEY); 
-             localStorage.removeItem(CACHE_KEY); 
-             localStorage.setItem('wrestling_cache_v27', 'true');
+        function schedule() {
+            if (scheduled || redirected) return;
+            scheduled = true;
+            setTimeout(scan, 40);
         }
 
-        let blockedUrls = getCachedWomenUrls();
-        const currentPath = window.location.pathname.toLowerCase();
-        
-        const pageHeader = document.querySelector('.page-header h1');
-        const articleInfo = document.querySelector('dl.article-info');
-        const pageText = ((pageHeader ? pageHeader.textContent : '') + ' ' + (articleInfo ? articleInfo.textContent : '')).toLowerCase();
-        
-        let shouldRedirect = false;
-        
-        if (blockedUrls.length > 0) {
-            if (blockedUrls.some(url => currentPath.startsWith(url))) {
-                shouldRedirect = true;
-            } else {
-                const bannedNames = blockedUrls.map(url => url.split('/').filter(Boolean).pop().replace(/-/g, ' '));
-                for (let i = 0; i < bannedNames.length; i++) {
-                    if (bannedNames[i].length > 3) {
-                        const nameRegex = new RegExp('\\b' + bannedNames[i].replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&') + '\\b', 'i');
-                        if (nameRegex.test(pageText)) {
-                            shouldRedirect = true;
-                            break;
-                        }
+        const force = new URLSearchParams(window.location.search).get('force_refresh') === 'true';
+        if (force) {
+            pageCache.removeItem(CACHE_TIME_KEY);
+            const url = new URL(window.location.href);
+            url.searchParams.delete('force_refresh');
+            window.history.replaceState({}, document.title, url.href);
+        }
+        if (!pageCache.getItem('wrestling_cache_v27')) {
+            pageCache.removeItem(CACHE_TIME_KEY);
+            pageCache.removeItem(CACHE_KEY);
+            pageCache.setItem('wrestling_cache_v27', 'true');
+        }
+        if (document.documentElement) hideUIElements();
+        else document.addEventListener('DOMContentLoaded', hideUIElements, { once: true });
+        guardTurnRows();
+        const observer = new MutationObserver(records => {
+            if (turnsPage) {
+                guardTurnRows();
+                for (const record of records) {
+                    const target = record.target.nodeType === 1 ? record.target : record.target.parentElement;
+                    target?.closest('tr.items-row')?.removeAttribute('data-sdh-reviewed');
+                }
+            }
+            schedule();
+        });
+        observer.observe(document, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['href', 'class', 'src', 'data-src', 'alt', 'title'] });
+        document.addEventListener('DOMContentLoaded', scan, { once: true });
+        window.addEventListener('pageshow', schedule);
+        window.addEventListener('popstate', schedule);
+        function absorb(data) {
+            for (const key of [CACHE_KEY, 'sdh_profiles']) {
+                if (Array.isArray(data?.[key])) {
+                    for (const value of data[key]) {
+                        if (typeof value === 'string' && /^\/(?:wrestlers|roster)\/[\w%/-]+$/i.test(value)) shared.add(value.toLowerCase());
                     }
                 }
             }
+            scan();
         }
-
-        if (shouldRedirect) {
-            learnAliases(document.body); 
-            flushDiscoveredAliases(blockedUrls);
-            devLog(`Blocked access to ${currentPath}. Redirecting away.`);
-            window.location.replace('https://www.thesmackdownhotel.com/');
-            return; 
-        }
-
-        blockedUrls = obliterateBlockedElements(blockedUrls);
-
-        const updatedUrls = await updateWomenUrls();
-        
-        if (updatedUrls.some(url => currentPath.startsWith(url))) {
-            devLog(`Late catch: Blocked access to ${currentPath}. Redirecting away.`);
-            window.location.replace('https://www.thesmackdownhotel.com/');
-            return;
-        }
-        
-        blockedUrls = obliterateBlockedElements(updatedUrls);
-
-        const observer = new MutationObserver((mutations) => {
-            let shouldProcess = false;
-            for (let mutation of mutations) {
-                if (mutation.addedNodes.length > 0) {
-                    shouldProcess = true;
-                    break;
-                }
-            }
-            if (shouldProcess) {
-                obliterateBlockedElements(getCachedWomenUrls());
+        api?.storage?.onChanged?.addListener((changes, area) => {
+            if (area === 'local' && (changes[CACHE_KEY] || changes.sdh_profiles)) {
+                absorb({ [CACHE_KEY]: changes[CACHE_KEY]?.newValue, sdh_profiles: changes.sdh_profiles?.newValue });
             }
         });
-
-        observer.observe(document.documentElement, { childList: true, subtree: true });
+        scan();
+        try {
+            if (api?.storage?.local) absorb(await api.storage.local.get([CACHE_KEY, 'sdh_profiles']));
+        } catch (error) { devLog(String(error)); }
+        if (!redirected) {
+            await updateWomenUrls(force);
+            scan();
+        }
     }
 
     initFilter();
