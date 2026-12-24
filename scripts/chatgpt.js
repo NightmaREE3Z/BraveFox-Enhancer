@@ -2669,8 +2669,22 @@
         background: var(--border-default, color-mix(in srgb, currentColor 15%, transparent));
         pointer-events: none;
       }
-      button[data-bf-quick-model="GPT-6"] { display: flex !important; align-items: center; text-align: left !important; justify-content: flex-start !important; }
-      button[data-bf-quick-model] { width: 100%; text-align: start; justify-content: flex-start; cursor: pointer; }
+      button[data-bf-quick-model] {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: flex-start !important;
+        box-sizing: border-box !important;
+        width: 100% !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
+        height: 36px !important;
+        min-height: 36px !important;
+        max-height: 36px !important;
+        flex: none !important;
+        text-align: start !important;
+        white-space: nowrap;
+        cursor: pointer;
+      }
       button[data-bf-quick-model]:is(:hover, :focus-visible) { background-color: var(--sidebar-surface-secondary, rgba(128,128,128,.22)) !important; }
       [data-bf-quick-model][data-bf-model-unavailable] { opacity: .5 !important; }
       [${BRAVEFOX_WORK_BRANCH_HIDDEN_ATTR}="true"] {
@@ -5788,6 +5802,33 @@
     location.assign(url.href);
   }
 
+  function setQuickModelLabel(button, title, source) {
+    const label = document.createElement('span');
+    label.textContent = title;
+    label.style.cssText = 'position: absolute !important; top: 50% !important; transform: translateY(-50%) !important; left: 8px !important; width: auto !important; text-align: left !important; pointer-events: none !important;';
+    button.style.setProperty('position', 'relative', 'important');
+    button.append(label);
+
+    // Match the native text edge even if the menu centers button contents.
+    const align = () => {
+      if (!button.isConnected || !source.isConnected) return;
+      const nativeLabel = source.querySelector('[data-menu-row-content] .truncate') || source;
+      const range = document.createRange();
+      range.selectNodeContents(nativeLabel);
+      const text = range.getBoundingClientRect();
+      const row = button.getBoundingClientRect();
+      if (!text.width || !row.width || !button.offsetWidth) return;
+      const inset = (text.left - row.left) * button.offsetWidth / row.width - button.clientLeft;
+      if (inset >= 0 && inset < button.offsetWidth / 2) {
+        label.style.setProperty('left', inset + 'px', 'important');
+      }
+    };
+    requestAnimationFrame(() => {
+      align();
+      requestAnimationFrame(align);
+    });
+  }
+
   function syncGptSixMenu(menu) {
     const rows = Array.from(menu.querySelectorAll(MODEL_CHOICE_SELECTOR)).filter(row =>
       row.closest(modelPopup) === menu && !row.hasAttribute('data-bf-quick-model') &&
@@ -5818,19 +5859,7 @@
         lunaButton.className = (sol || astra).className;
         lunaButton.setAttribute('role', 'menuitem');
         lunaButton.setAttribute('data-bf-quick-model', 'GPT-5.6 Luna');
-        const content = (sol || astra).querySelector('[data-menu-row-content]')?.cloneNode(true);
-        const label = content?.querySelector('.truncate');
-        if (label) {
-          label.textContent = 'GPT-5.6';
-          for (const el of [content, ...content.querySelectorAll('*')]) {
-            for (const attr of Array.from(el.attributes)) {
-              if (attr.name !== 'class' && attr.name !== 'data-menu-row-content') el.removeAttribute(attr.name);
-            }
-          }
-          lunaButton.append(content);
-        } else {
-          lunaButton.textContent = 'GPT-5.6';
-        }
+        setQuickModelLabel(lunaButton, 'GPT-5.6', sol || astra);
         lunaButton.addEventListener('click', event => {
           event.preventDefault();
           event.stopPropagation();
@@ -5881,20 +5910,7 @@
       button.className = (astra || older).className;
       button.setAttribute('role', 'menuitem');
       button.setAttribute('data-bf-quick-model', 'GPT-6');
-      // Retain the native title layout without copying Astra's action or selection state.
-      const content = astra?.querySelector('[data-menu-row-content]')?.cloneNode(true);
-      const label = content?.querySelector('.truncate');
-      if (label) {
-        label.textContent = 'GPT-6';
-        for (const el of [content, ...content.querySelectorAll('*')]) {
-          for (const attr of Array.from(el.attributes)) {
-            if (attr.name !== 'class' && attr.name !== 'data-menu-row-content') el.removeAttribute(attr.name);
-          }
-        }
-        button.append(content);
-      } else {
-        button.textContent = 'GPT-6';
-      }
+      setQuickModelLabel(button, 'GPT-6', astra || older);
       button.addEventListener('click', event => {
         event.preventDefault();
         event.stopPropagation();

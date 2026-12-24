@@ -562,6 +562,8 @@ const allowedSites = new Set([
 	"nudography.com",
 	"redgifs.com",
 	"dailywrestling.cc",
+	"pushpull.io",
+	"search.pushpull.io",
 ]);
 
 // Dedicated high-priority DNR allow rule. This immediately overrides any older
@@ -604,7 +606,9 @@ const historyAutoClearSites = new Set([
     "instagram.com/popular",
     "namethatporn.com",
     "nudography.com",
-    "user.blocksite.co"
+    "user.blocksite.co",
+    "pushpull.io",
+    "search.pushpull.io"
 ]);
 
 // Bump this key whenever the auto-clear domain set or purge behavior changes so an
