@@ -562,8 +562,6 @@ const allowedSites = new Set([
 	"nudography.com",
 	"redgifs.com",
 	"dailywrestling.cc",
-	"pushpull.io",
-	"search.pushpull.io",
 ]);
 
 // Dedicated high-priority DNR allow rule. This immediately overrides any older
@@ -599,6 +597,8 @@ const historyAutoClearSites = new Set([
     "turbo.cr",
     "bunkr.cr",
     "balbums.st",
+    "redveal.com",
+    "rosint.dev",
     "alastonsuomi.com",
     "chatgpt.com",
     "openai.com",
@@ -606,9 +606,7 @@ const historyAutoClearSites = new Set([
     "instagram.com/popular",
     "namethatporn.com",
     "nudography.com",
-    "user.blocksite.co",
-    "pushpull.io",
-    "search.pushpull.io"
+    "user.blocksite.co"
 ]);
 
 // Bump this key whenever the auto-clear domain set or purge behavior changes so an
@@ -1025,6 +1023,8 @@ const blockedSites = [
    "insnoop.com",
    "insta-navigation.com",
    "insta-story.com",
+   "redveal.com",
+   "rosint.dev",
    "instadp.net",
    "instanav.com",
    "instanav.io",

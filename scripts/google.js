@@ -1,7 +1,7 @@
 (function () {
     'use strict';
 
-    // google.js of BraveFox Enhancer v30.3.2
+    // google.js of BraveFox Enhancer v30.5.6
 
     // === CHROME WEB STORE: OWN RULES (independent of Google Search) ============
     // THIS is the only place to edit Web Store-specific ID and search-term bans.
@@ -2865,6 +2865,10 @@
         /kuvake\.net/i,
         /reddit\.com\/r\/comfyui\/?/i,
         /reddit\.com\/r\/stablediffusion\/?/i,
+        /redveal\.com/i,
+        /rosint\.dev/i,
+        /redveal\./i,
+        /rosint\./i,
         /facebook\.com\/tatu\.toiviainen\//i,
         /viewverio\.com/i,
         /irc\.fi/i,
