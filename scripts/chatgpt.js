@@ -1951,27 +1951,63 @@
     return;
   }
 
-  // Quote comments share ProseMirror with chat. Keep the native attachment intact.
-  const quoteEditor = '.popcorn-paged-annotation-editor-frame [data-selected-text-annotation-editor="true"]';
-  function focusQuotedThread(editor) {
-    const forms = document.querySelectorAll('form[data-chatgpt-composer][data-composer-placement="thread"]');
-    const inputs = Array.from(forms, form => form.querySelector('[data-composer-input] [data-composer-markdown][contenteditable="true"]'))
-      .filter(input => input && !input.closest('[inert], [aria-hidden="true"]') && input.getClientRects().length);
-    const attached = inputs.filter(input => input.closest('form').querySelector('[data-annotation-attachment="true"]'));
-    const input = attached.length === 1 ? attached[0] : inputs.length === 1 ? inputs[0] : null;
-    if (!input || input === document.activeElement) return;
-    if (!editor.contains(document.activeElement) && document.activeElement?.closest('input, textarea, [contenteditable="true"], [role="dialog"]')) return;
-    input.focus({ preventScroll: true });
+  // The native Ask ChatGPT action creates the attachment. Leave selection,
+  // editor contents, send events and historical attachment buttons to ChatGPT.
+  const nativeQuotePill = 'button[data-composer-attachment-pill="true"][data-annotation-attachment="true"]';
+  const nativeQuoteEditor = '[data-selected-text-annotation-editor="true"]';
+  const nativeQuoteHost = 'form, [data-chatgpt-composer], #thread-bottom-container, [data-composer-surface-variant], [data-testid="composer-background"]';
+  let quoteFocusRun = 0;
+
+  function findQuoteInput(pill) {
+    const host = pill?.closest(nativeQuoteHost);
+    if (pill && (!host || pill.closest('[data-message-author-role], [data-user-message-bubble="true"], [data-turn="user"]'))) return null;
+    const inputs = Array.from((host || document).querySelectorAll(
+      '#prompt-textarea, [data-testid="composer-input"], [data-composer-markdown], [data-composer-input] [contenteditable="true"], form .ProseMirror, #thread-bottom-container [contenteditable="true"], form[data-chatgpt-composer] textarea'
+    )).filter(input => (input.isContentEditable || input.matches('textarea:not(:disabled):not([readonly])')) &&
+      !input.closest('[inert], [aria-hidden="true"], [data-selected-text-annotation-editor], .popcorn-paged-annotation-editor-frame, [data-message-author-role], [data-turn="user"]') &&
+      input.getClientRects().length);
+    return inputs.find(input => input.id === 'prompt-textarea') ||
+      inputs.find(input => input.closest('[data-composer-placement="thread"]')) ||
+      (inputs.length === 1 ? inputs[0] : null);
   }
 
-  // Handle native autofocus and also mounts where the comment never receives focus.
+  function focusNativeQuote(source) {
+    const pill = source.matches(nativeQuotePill) ? source : null;
+    if (pill && (!pill.closest(nativeQuoteHost) || pill.closest('[data-message-author-role], [data-turn="user"], [data-user-message-bubble="true"]'))) return;
+    const run = ++quoteFocusRun;
+    function focus() {
+      if (run !== quoteFocusRun || (pill && !pill.isConnected)) return;
+      const input = findQuoteInput(pill);
+      if (!input) return;
+      const active = document.activeElement;
+      if (active === input || input.contains(active)) return;
+      if (active?.closest('input, textarea, [contenteditable="true"], [role="dialog"]') &&
+          !active.closest(nativeQuoteEditor + ', .popcorn-paged-annotation-editor-frame, ' + nativeQuotePill)) return;
+      input.focus({ preventScroll: true });
+      if (document.activeElement !== input) return;
+      if (input.matches('textarea')) {
+        input.setSelectionRange(input.value.length, input.value.length);
+      } else {
+        const last = input.lastElementChild;
+        const line = last?.matches('p, div') ? last : input;
+        const offset = line.childNodes.length - (line.lastChild?.nodeName === 'BR' ? 1 : 0);
+        window.getSelection()?.collapse(line, offset);
+      }
+    }
+    queueMicrotask(focus);
+    requestAnimationFrame(focus);
+    for (const delay of [65, 180, 400]) window.setTimeout(focus, delay);
+  }
+
+  window.addEventListener('pointerdown', () => { ++quoteFocusRun; }, true);
+  window.addEventListener('keydown', () => { ++quoteFocusRun; }, true);
   document.addEventListener('focusin', event => {
-    const editor = event.target.closest?.(quoteEditor);
-    if (editor) queueMicrotask(() => focusQuotedThread(editor));
+    const editor = event.target.closest?.(nativeQuoteEditor);
+    if (editor) focusNativeQuote(editor);
   }, true);
   document.addEventListener('animationstart', event => {
-    if (event.animationName === 'bfQuoteMounted' && event.target.matches(quoteEditor)) {
-      focusQuotedThread(event.target);
+    if (event.animationName === 'bfQuoteMounted' && event.target.matches(nativeQuoteEditor + ', ' + nativeQuotePill)) {
+      focusNativeQuote(event.target);
     }
   }, true);
 
@@ -2610,18 +2646,20 @@
         pointer-events: none !important;
       }
 
-      /* Keep the floating comment invisible from first paint, even before autofocus. */
-      @keyframes bfQuoteMounted { from { opacity: 0; } to { opacity: 0; } }
-      .popcorn-paged-annotation-editor-frame:has([data-selected-text-annotation-editor="true"]) {
-        opacity: 0 !important;
-        transition: none !important;
-        pointer-events: none !important;
-      }
-      .popcorn-paged-annotation-editor-frame [data-selected-text-annotation-editor="true"] {
+      /* Preserve native quote pills, including their own hover cards. */
+      @keyframes bfQuoteMounted { from { outline-offset: 0px; } to { outline-offset: 0.01px; } }
+      :is(form, [data-chatgpt-composer], #thread-bottom-container, [data-composer-surface-variant], [data-testid="composer-background"]) button[data-composer-attachment-pill="true"][data-annotation-attachment="true"],
+      [data-selected-text-annotation-editor="true"] {
         animation: bfQuoteMounted 1ms !important;
-        pointer-events: none !important;
       }
-      .popcorn-paged-annotation-editor-frame [data-selected-text-annotation-editor="true"] * {
+      .popcorn-paged-annotation-editor-frame:has([data-selected-text-annotation-editor="true"]),
+      [data-selected-text-annotation-editor="true"] {
+        opacity: 0 !important;
+        pointer-events: none !important;
+        transition: none !important;
+      }
+      .popcorn-paged-annotation-editor-frame:has([data-selected-text-annotation-editor="true"]) *,
+      [data-selected-text-annotation-editor="true"] * {
         pointer-events: none !important;
       }
 
@@ -17263,6 +17301,126 @@
     forEachMatch(scope, selector, paint);
   }
 
+  // Preserve earlier BraveFox Markdown replies without duplicating native chips.
+  const sentQuoteViews = new WeakMap();
+  function splitSentQuote(raw) {
+    const lines = raw.replace(/\r\n?/g, '\n').split('\n');
+    let i = 0;
+    while (i < lines.length && /^>(?: |$)/.test(lines[i])) i++;
+    if (!i || lines[i] !== '') return null;
+    const quote = lines.slice(0, i).map(line => line.slice(2)).join('\n').trim();
+    const reply = lines.slice(i + 1).join('\n');
+    return quote && reply.trim() ? { quote, reply } : null;
+  }
+
+  function paintSentQuote(surface) {
+    if (surface.closest('[data-turn="user"], [data-message-author-role="user"]')?.querySelector(nativeQuotePill)) return;
+    const old = sentQuoteViews.get(surface);
+    const selector = '.whitespace-pre-wrap, .message-text, [data-message-content], [data-testid="collapsible-user-message-content"]';
+    const leaf = surface.querySelector('.whitespace-pre-wrap') || surface.querySelector(selector) || surface;
+    const raw = leaf.childElementCount === 0 ? leaf.textContent : '';
+    const anchor = surface.previousElementSibling?.hasAttribute(MESSAGE_META_ATTR) ? surface.previousElementSibling : surface;
+    if (old) {
+      if (old.raw === raw && old.leaf === leaf && old.body.isConnected && old.chip.isConnected) {
+        if (old.chip.nextElementSibling !== anchor) anchor.before(old.chip);
+        return;
+      }
+      old.body.remove();
+      old.chip.remove();
+      old.close();
+      old.leaf.style.removeProperty('display');
+      if (old.display) old.leaf.style.setProperty('display', old.display, old.priority);
+      sentQuoteViews.delete(surface);
+    }
+    if (!raw.startsWith('> ') || !surface.parentElement || leaf.closest('form, [contenteditable="true"]')) return;
+    const parts = splitSentQuote(raw);
+    if (!parts) return;
+    const { quote, reply } = parts;
+    const label = /^fi/i.test(document.documentElement.lang || navigator.language) ? 'Valittu teksti:' : 'Selected text:';
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'bf-sent-quote';
+    chip.style.cssText = 'display:flex;align-items:center;gap:5px;align-self:flex-end;box-sizing:border-box;width:fit-content;max-width:min(234px,94%);margin:4px 2% 5px auto;padding:6px 11px;background:#282828;color:#fafafa;border:1px solid #525252;border-radius:12px;font:600 13px/18px system-ui;text-align:left;cursor:default';
+    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    icon.setAttribute('viewBox', '0 0 16 16');
+    icon.setAttribute('aria-hidden', 'true');
+    icon.style.cssText = 'width:14px;height:14px;flex:none;color:#bcbcbc';
+    const outline = document.createElementNS(icon.namespaceURI, 'path');
+    outline.setAttribute('d', 'M3 2h10a1.5 1.5 0 0 1 1.5 1.5V11a1.5 1.5 0 0 1-1.5 1.5h-2L8 15l-3-2.5H3A1.5 1.5 0 0 1 1.5 11V3.5A1.5 1.5 0 0 1 3 2ZM5 6h6M5 9h4');
+    outline.setAttribute('fill', 'none');
+    outline.setAttribute('stroke', 'currentColor');
+    outline.setAttribute('stroke-linejoin', 'round');
+    icon.appendChild(outline);
+    const summary = document.createElement('span');
+    summary.style.cssText = 'display:block;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+    summary.textContent = quote.replace(/\s+/g, ' ');
+    chip.append(icon, summary);
+    chip.setAttribute('aria-expanded', 'false');
+    chip.setAttribute('aria-label', label + ' ' + quote);
+    const tip = document.createElement('div');
+    tip.style.cssText = 'position:fixed;z-index:2147483647;width:min(385px,94vw);max-height:42vh;overflow:auto;box-sizing:border-box;padding:12px 15px;border:1px solid #494949;border-radius:16px;background:#303030;color:#fafafa;box-shadow:0 6px 22px #0005;font:14px/1.45 system-ui;white-space:pre-wrap;overflow-wrap:anywhere';
+    const heading = document.createElement('div');
+    heading.style.cssText = 'color:#c0c0c0;font-size:12px;margin-bottom:3px';
+    heading.textContent = '1.   ' + label;
+    const fullPassage = document.createElement('div');
+    fullPassage.style.paddingLeft = '18px';
+    fullPassage.textContent = quote;
+    tip.append(heading, fullPassage);
+    let timer;
+    function close() {
+      clearTimeout(timer);
+      tip.remove();
+      chip.setAttribute('aria-expanded', 'false');
+      window.removeEventListener('scroll', move, true);
+      window.removeEventListener('resize', move);
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('keydown', escape, true);
+    }
+    function outside(event) {
+      if (!tip.contains(event.target) && !chip.contains(event.target)) close();
+    }
+    function escape(event) {
+      if (event.key === 'Escape') close();
+    }
+    function move() {
+      const rect = chip.getBoundingClientRect();
+      if (!chip.isConnected || rect.bottom < 0 || rect.top > innerHeight) return close();
+      tip.style.left = Math.max(6, Math.min(rect.left, innerWidth - tip.offsetWidth - 6)) + 'px';
+      tip.style.top = (rect.top > tip.offsetHeight + 10 ? rect.top - tip.offsetHeight - 5 :
+        Math.max(5, Math.min(rect.bottom + 5, innerHeight - tip.offsetHeight - 5))) + 'px';
+    }
+    function open() {
+      clearTimeout(timer);
+      if (tip.isConnected) return;
+      document.body.appendChild(tip);
+      chip.setAttribute('aria-expanded', 'true');
+      window.addEventListener('scroll', move, true);
+      window.addEventListener('resize', move);
+      document.addEventListener('pointerdown', outside, true);
+      document.addEventListener('keydown', escape, true);
+      move();
+    }
+    function leave() {
+      clearTimeout(timer);
+      timer = setTimeout(close, 180);
+    }
+    chip.addEventListener('mouseenter', open);
+    chip.addEventListener('click', event => event.stopPropagation());
+    chip.addEventListener('mouseleave', leave);
+    tip.addEventListener('mouseenter', open);
+    tip.addEventListener('mouseleave', leave);
+    const body = document.createElement('div');
+    body.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere';
+    if (leaf === surface) body.className = 'bravefox-user-message-surface';
+    body.textContent = reply;
+    const display = leaf.style.getPropertyValue('display');
+    const priority = leaf.style.getPropertyPriority('display');
+    sentQuoteViews.set(surface, { raw, leaf, body, chip, close, display, priority });
+    anchor.before(chip);
+    leaf.after(body);
+    leaf.style.setProperty('display', 'none', 'important');
+  }
+
   function applyConversationPresentation(scope = document) {
     updateAshHexPreviews(scope);
     // Exact live-DOM hooks first; role inference remains fallback for older buckets.
@@ -17281,6 +17439,7 @@
         surface.classList.add('bravefox-user-message-surface');
         surface.classList.remove('bravefox-assistant-message-surface');
         paintConversationSurface(surface, 'user');
+        paintSentQuote(surface);
       } else if (role === 'assistant') {
         surface.classList.add('bravefox-assistant-message-surface');
         surface.classList.remove('bravefox-user-message-surface');
