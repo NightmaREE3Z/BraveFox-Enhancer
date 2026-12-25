@@ -721,6 +721,12 @@
     'trash successfully emptied'
   ]);
 
+  // File only. Edit messageText below. {filename} keeps the original name and extension.
+  const CHATGPT_DOWNLOAD_FAILURE_TOAST_CUSTOMIZATION = {
+    enabled: true,
+    messageText: 'Olemme paskoja työssämme, joten tiedoston {filename} lataaminen epäonnistui.'
+  };
+
   // === Generic action-failure error toast ========================================
   // Edit messageText to customize the native Finnish error notification:
   // "Toiminnon suorittaminen ei onnistunut. Yritä uudelleen."
@@ -5859,7 +5865,7 @@
         lunaButton.className = (sol || astra).className;
         lunaButton.setAttribute('role', 'menuitem');
         lunaButton.setAttribute('data-bf-quick-model', 'GPT-5.6 Luna');
-        setQuickModelLabel(lunaButton, 'GPT-5.6', sol || astra);
+        setQuickModelLabel(lunaButton, 'GPT-5.6 Luna', sol || astra);
         lunaButton.addEventListener('click', event => {
           event.preventDefault();
           event.stopPropagation();
@@ -6352,6 +6358,7 @@
               customizeDeleteFailureToast(parent);
               customizeTrashEmptiedToast(parent);
               customizeActionFailureToast(parent);
+              customizeDownloadFailureToast(parent);
             }
             if (parent instanceof Element && mayContainConversationMessage(parent)) {
               scheduleLiveConversationMetadataRefresh(parent);
@@ -6444,6 +6451,7 @@
               customizeDeleteFailureToast(node);
               customizeTrashEmptiedToast(node);
               customizeActionFailureToast(node);
+              customizeDownloadFailureToast(node);
             }
 
             // Library > New is portal-mounted after the pointer event. Curate that freshly
@@ -17007,6 +17015,20 @@
     });
   }
 
+  function customizeDownloadFailureToast(scope = document) {
+    const settings = CHATGPT_DOWNLOAD_FAILURE_TOAST_CUSTOMIZATION;
+    if (!settings.enabled || typeof settings.messageText !== 'string') return;
+
+    forEachMatch(scope, CHATGPT_DELETE_FAILURE_TOAST_SELECTOR, message => {
+      const title = message.firstChild;
+      if (!title || title.nodeType !== Node.TEXT_NODE || title.nextSibling) return;
+      const match = /^Tiedoston (.+) lataaminen epäonnistui\. Yritä myöhemmin uudelleen\.$/i.exec(title.nodeValue.trim());
+      if (!match) return;
+      const replacement = settings.messageText.replaceAll('{filename}', () => match[1]);
+      if (title.nodeValue !== replacement) title.nodeValue = replacement;
+    });
+  }
+
   function customizeActionFailureToast(scope = document) {
     const settings = CHATGPT_ACTION_FAILURE_TOAST_CUSTOMIZATION;
     if (!settings.enabled || typeof settings.messageText !== 'string') return;
@@ -17359,6 +17381,7 @@
     customizeDeleteFailureToast(scope);
     customizeTrashEmptiedToast(scope);
     customizeActionFailureToast(scope);
+    customizeDownloadFailureToast(scope);
     replaceCustomizableHomeHeadline(scope);
     reconcileNativeChatGptAnnouncementFilter(scope);
     reconcileModelRetirementNotices(scope);

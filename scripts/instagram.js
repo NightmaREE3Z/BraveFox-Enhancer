@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         IGCleaner
-// @version	 30.4.5
-// @date	 2026-12-19
+// @version	 30.5.5
+// @date	 2026-12-25
 // @description  Trying to make my Instagram experience tolerable.
 // @match        *://www.instagram.com/*
 // @match        *://www.instagram.com/?next=%2F/*
@@ -16,6 +16,51 @@
 
 (function() {
 'use strict';
+(function alignInitialAccountRail() {
+    if (location.hostname !== 'www.instagram.com' || location.pathname !== '/') return;
+    const style = document.createElement('style');
+    style.textContent = `
+        [data-ig-account-rail]:has(a:is([data-metamangler-self-story-v44],[data-ig-initial-avatar])):has([data-ig-account-footer]),
+        [data-ig-initial-profile] {
+            translate: 0 -43px !important;
+            transition: none !important;
+        }
+        [data-ig-account-rail]:has(a:is([data-metamangler-self-story-v44],[data-ig-initial-avatar])) [data-ig-account-footer] {
+            translate: 7px -16px !important;
+            transition: none !important;
+        }
+    `;
+    let row;
+    const observer = new MutationObserver(place);
+    function stop() {
+        observer.disconnect();
+        if (row) row.removeAttribute('data-ig-initial-profile');
+    }
+    function place() {
+        if (location.pathname !== '/') return stop();
+        if (!style.isConnected && document.documentElement) (document.head || document.documentElement).appendChild(style);
+        const avatar = document.querySelector('main a:is([href="/nightmaree3z/"],[href="/nightmaree3z"],[href="/stories/nightmaree3z/"],[data-metamangler-self-story-v44]):has(img):not(article *,nav *,[role="dialog"] *,[data-pagelet="story_tray"] *)');
+        if (!avatar) return;
+        for (let rail = avatar.parentElement; rail && !rail.matches('main,body,[role="main"]'); rail = rail.parentElement) {
+            if (rail.querySelector('article,[data-pagelet="story_tray"]')) break;
+            const nav = rail.querySelector('nav ul li a[href*="about.instagram.com"]')?.closest('nav');
+            if (nav && !nav.parentElement.contains(avatar)) {
+                rail.setAttribute('data-ig-account-rail', '');
+                nav.parentElement.setAttribute('data-ig-account-footer', '');
+                avatar.setAttribute("data-ig-initial-avatar", "");
+                return stop();
+            }
+            if (!row?.isConnected && /(vaihda|switch)$/i.test(rail.textContent || '')) {
+                row = rail;
+                row.setAttribute('data-ig-initial-profile', '');
+            }
+        }
+    }
+    observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['href'] });
+    place();
+    setTimeout(stop, 10000);
+})();
+
 
 // ===== v29.9.4 V351: earliest possible floating Friends/chat no-glimpse kill =====
 // This runs before the large keyword/account tables below. The previous V350 CSS
@@ -2993,7 +3038,21 @@ function ig2955TrustedHomeAuthorV326(article) {
             for (let i = 0; i < candidates.length; i++) {
                 const anchor = candidates[i];
                 if (!isIGRightRailSelfProfileAnchorV44(anchor)) continue;
+                // Align only the home account rail with the Stories row.
+                let rail = anchor.parentElement;
+                for (let depth = 0; rail && depth < 16; depth++, rail = rail.parentElement) {
+                    if (rail.matches('main, body, [role="main"], [role="dialog"]') ||
+                        rail.querySelector('article, [data-pagelet="story_tray"]')) break;
+                    const nav = rail.querySelector('nav ul li a[href*="about.instagram.com"]')?.closest('nav');
+                    if (!nav || nav.contains(anchor)) continue;
+                    const footer = nav.parentElement;
+                    if (!footer || footer.contains(anchor)) break;
+                    if (!rail.hasAttribute('data-ig-account-rail')) rail.setAttribute('data-ig-account-rail', '');
+                    if (!footer.hasAttribute('data-ig-account-footer')) footer.setAttribute('data-ig-account-footer', '');
+                    break;
+                }
                 anchor.setAttribute(IG_SELF_STORY_MARKER_V44, 'true');
+                anchor.removeAttribute('data-ig-initial-avatar');
                 anchor.setAttribute('href', targetHref);
                 patched++;
             }
@@ -3010,6 +3069,7 @@ function ig2955TrustedHomeAuthorV326(article) {
 
             const targetHref = getBestIGSelfStoryHrefV44();
             anchor.setAttribute(IG_SELF_STORY_MARKER_V44, 'true');
+                anchor.removeAttribute('data-ig-initial-avatar');
             anchor.setAttribute('href', targetHref);
 
             // Let modified clicks use the rewritten href normally. For a plain left click,
@@ -6229,20 +6289,24 @@ overflow: visible !important;
 
         /* 1. PUSH THE RIGHT SIDEBAR PROFILE DOWN & KILL THE GHOST GAP.
            Never apply this layout adjustment inside a native modal. */
+        /* Disabled to retain native Instagram spacing.
         div[style*="--x-width: 100%;"]:not(:is([role="dialog"] *, [aria-modal="true"] *)):not(:has([role="dialog"], [aria-modal="true"])):has(a[role="link"]),
         div[style*="--x-width:100%"]:not(:is([role="dialog"] *, [aria-modal="true"] *)):not(:has([role="dialog"], [aria-modal="true"])):has(a[role="link"]) {
             margin-top: 26px !important; 
             gap: 0px !important; 
             transition: none !important;
         }
+        */
 
         /* 2. PUSH THE FOOTER UP */
+        /* Disabled to retain native Instagram spacing.
         div:has(> nav ul li a[href*="about.instagram.com"]) {
             margin-top: -20px !important; 
             padding-top: 0px !important;
             gap: 0px !important;
             transition: none !important;
         }
+        */
 
         /* INSTANTLY HIDE ONLY THE SUGGESTED PEOPLE MODULE, NOT THE WHOLE RIGHT SIDEBAR */
         html.metamangler-feed-gate main div.x78zum5.xdt5ytf.xdj266r.x14z9mp.xod5an3.x162z183.x1j7kr1c.xvbhtw8:has(a[href^="/explore/people"]) {
@@ -6259,9 +6323,11 @@ overflow: visible !important;
         }
 
         /* ADJUST STORIES TRAY PLACEMENT */
+        /* Disabled to retain native Instagram spacing.
         div[data-pagelet="story_tray"] {
             margin-top: -16px !important; 
         }
+        */
 
         /* v29.5.5: the whole Stories tray is never gated here. The early
            stylesheet protects each unverified <li> independently instead. */
